@@ -7,7 +7,7 @@ public class DatabaseConfig {
 
     public static synchronized Connection getConnection() {
         try {
-            if (connection == null || connection.isClosed()) {
+            if (connection == null || connection.isClosed() || !connection.isValid(2)) {
                 String url = System.getenv("BB_DB_URL");
                 String user = System.getenv("BB_DB_USER");
                 String password = System.getenv("BB_DB_PASSWORD");
@@ -19,7 +19,7 @@ public class DatabaseConfig {
                 connection = DriverManager.getConnection(url, user, password);
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Failed to connect to database", e);
+            throw new DatabaseException("Failed to connect to database", e);
         }
         return connection;
     }

@@ -35,7 +35,11 @@ public class BookingRepository {
     public void saveBooking(Booking booking, boolean privacyAccepted) throws SQLException {
         Room room = findRoomById(booking.roomId());
         if (room == null) {
-            throw new IllegalArgumentException("Camera non trovata nel database.");
+            throw new RoomNotFoundException("Camera non trovata nel database (ID: " + booking.roomId() + ").");
+        }
+
+        if ("maintenance".equalsIgnoreCase(room.status())) {
+            throw new RoomUnavailableException("La camera selezionata è attualmente in manutenzione e non è prenotabile.");
         }
 
         // Validate booking data using BookingValidator
@@ -43,7 +47,7 @@ public class BookingRepository {
 
         long nights = ChronoUnit.DAYS.between(booking.checkInDate(), booking.checkOutDate());
         if (nights <= 0) {
-            throw new IllegalArgumentException("La data di check-out deve essere successiva alla data di check-in.");
+            throw new ValidationException("La data di check-out deve essere successiva alla data di check-in.");
         }
         double pricePerNight = room.pricePerNight();
         double totalPrice = nights * pricePerNight;
@@ -62,7 +66,7 @@ public class BookingRepository {
 
                 try (ResultSet rs = overlapStmt.executeQuery()) {
                     if (rs.next() && rs.getInt(1) > 0) {
-                        throw new IllegalStateException("La camera selezionata risulta già prenotata nel periodo scelto.");
+                        throw new BookingConflictException("La camera selezionata risulta già prenotata nel periodo scelto.");
                     }
                 }
             }
@@ -95,7 +99,7 @@ public class BookingRepository {
             try {
                 connection.rollback();
             } catch (SQLException ex) {
-                e.printStackTrace();
+                e.addSuppressed(ex);
             }
             throw e;
         } finally {
