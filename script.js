@@ -65,22 +65,114 @@ document.addEventListener('DOMContentLoaded', () => {
     bookingForm.addEventListener('input', hideError);
     bookingForm.addEventListener('change', hideError);
 
-    const bookRoomButtons = document.querySelectorAll('.book-room-btn');
+    const roomsGrid = document.getElementById('rooms-grid');
+    const roomsLoadError = document.createElement('p');
+    roomsLoadError.className = 'form-error-box';
+    roomsLoadError.style.display = 'none';
+    roomsLoadError.setAttribute('role', 'alert');
+    roomsGrid.before(roomsLoadError);
+    let bookRoomButtons = [];
+    let roomsByCode = new Map();
     const clearStorageBtn = document.getElementById('clear-storage-btn');
     const savedBookingsContainer = document.getElementById('saved-bookings-container');
 
-    // Struttura dati delle camere (preparata per futura integrazione API/Database SQL)
-    const roomsData = [
-        { id: 'deluxe', name: 'Camera Deluxe', category: 'coppia', basePrice: 95, maxGuests: 2 },
-        { id: 'romantica', name: 'Suite Romantica', category: 'coppia', basePrice: 130, maxGuests: 2 },
-        { id: 'panoramica', name: 'Camera Vista Panoramica', category: 'vista', basePrice: 110, maxGuests: 2 },
-        { id: 'superior', name: 'Camera Superior', category: 'coppia', basePrice: 85, maxGuests: 2 },
-        { id: 'familiare', name: 'Suite Familiare', category: 'famiglia', basePrice: 150, maxGuests: 4 }
-    ];
+    const roomPresentation = {
+        deluxe: { image: 'img/1-deluxe.jpg', description: 'Spaziosa e luminosa, arredata con mobili d\'epoca e affaccio sul giardino interno.', amenities: ['Wi-Fi Gratuito', 'Aria Condizionata', 'Bagno privato con doccia idromassaggio'] },
+        romantica: { image: 'img/2-suite-romantica.jpg', description: 'Ideale per coppie, dotata di letto king size, travi a vista e romantica vasca freestanding.', amenities: ['Letto King Size', 'Vasca freestanding in camera', 'Minibar e Macchina Nespresso'] },
+        panoramica: { image: 'img/3-vista-panoramica.jpg', description: 'Situata all\'ultimo piano, offre una vista mozzafiato sui tetti storici della città.', amenities: ['Terrazza privata', 'Smart TV 55"', 'Cassetta di sicurezza'] },
+        superior: { image: 'img/4-superior.jpg', description: 'Un perfetto connubio di design contemporaneo e dettagli accoglienti per il massimo relax.', amenities: ['Zona salotto', 'Scrivania da lavoro', 'Set cortesia biologico'] },
+        familiare: { image: 'img/5-suite-familiare.jpg', description: 'Soluzione ampia e confortevole composta da due ambienti separati, perfetta per famiglie.', amenities: ['Due camere comunicanti', 'Doppi servizi', 'Capienza fino a 4 ospiti'] }
+    };
+
+    function renderRooms(rooms) {
+        roomsByCode = new Map(rooms.map(room => [room.roomCode, room]));
+        roomSelect.replaceChildren(new Option('-- Scegli la camera --', '', true, true));
+        roomSelect.options[0].disabled = true;
+        roomsGrid.replaceChildren();
+
+        rooms.forEach((room, index) => {
+            const presentation = roomPresentation[room.roomCode] || { image: '', description: '', amenities: [] };
+            const card = document.createElement('div');
+            card.className = 'room-card';
+            card.dataset.category = room.category;
+            card.dataset.roomCode = room.roomCode;
+            card.dataset.basePrice = room.pricePerNight;
+            card.dataset.maxGuests = room.maxOccupancy;
+
+            const image = document.createElement('div');
+            image.className = 'room-img';
+            if (presentation.image) image.style.backgroundImage = `url('${presentation.image}')`;
+
+            const info = document.createElement('div');
+            info.className = 'room-info';
+            const title = document.createElement('h3');
+            title.textContent = `${index + 1}. ${room.roomName}`;
+            const description = document.createElement('p');
+            description.className = 'room-desc';
+            description.textContent = presentation.description;
+            const amenities = document.createElement('ul');
+            amenities.className = 'amenities';
+            presentation.amenities.forEach(item => {
+                const li = document.createElement('li');
+                li.textContent = item;
+                amenities.append(li);
+            });
+
+            const footer = document.createElement('div');
+            footer.className = 'room-footer';
+            const price = document.createElement('span');
+            price.className = 'price';
+            price.append(`€ ${room.pricePerNight} `);
+            const perNight = document.createElement('small');
+            perNight.textContent = '/ notte';
+            price.append(perNight);
+            const link = document.createElement('a');
+            link.href = '#prenota';
+            link.className = 'book-room-btn';
+            link.dataset.room = room.roomCode;
+            link.textContent = 'Prenota questa stanza';
+            footer.append(price, link);
+            info.append(title, description, amenities, footer);
+            card.append(image, info);
+            roomsGrid.append(card);
+
+            const option = new Option(`${index + 1}. ${room.roomName} (€${room.pricePerNight}/notte)`, room.roomCode);
+            option.dataset.price = room.pricePerNight;
+            option.dataset.maxGuests = room.maxOccupancy;
+            roomSelect.add(option);
+        });
+
+        bookRoomButtons = document.querySelectorAll('.book-room-btn');
+        attachRoomBookingButtons();
+        applyRoomFilter(document.querySelector('.filter-btn.active')?.dataset.filter || 'all');
+    }
+
+    function applyRoomFilter(filterValue) {
+        roomsGrid.querySelectorAll('.room-card').forEach(card => {
+            card.style.display = filterValue === 'all' || card.dataset.category === filterValue ? 'flex' : 'none';
+        });
+    }
+
+    async function loadRooms() {
+        try {
+            const response = await fetch('http://localhost:8000/api/rooms');
+            if (!response.ok) throw new Error(`Il server ha risposto con HTTP ${response.status}.`);
+            const rooms = await response.json();
+            if (!Array.isArray(rooms)) throw new Error('La risposta del server non contiene un elenco di camere valido.');
+            renderRooms(rooms);
+            roomsLoadError.style.display = 'none';
+        } catch (error) {
+            roomsGrid.replaceChildren();
+            bookRoomButtons = [];
+            roomSelect.replaceChildren(new Option('-- Scegli la camera --', '', true, true));
+            roomSelect.options[0].disabled = true;
+            roomsLoadError.textContent = `Impossibile caricare le camere: ${error.message}`;
+            roomsLoadError.style.display = 'block';
+        }
+    }
 
     // Filtri Stanze
     const filterButtons = document.querySelectorAll('.filter-btn');
-    const roomCards = document.querySelectorAll('.room-card');
 
     filterButtons.forEach(btn => {
         btn.addEventListener('click', () => {
@@ -89,14 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const filterValue = btn.getAttribute('data-filter');
 
-            roomCards.forEach(card => {
-                const category = card.getAttribute('data-category');
-                if (filterValue === 'all' || category === filterValue) {
-                    card.style.display = 'flex';
-                } else {
-                    card.style.display = 'none';
-                }
-            });
+            applyRoomFilter(filterValue);
         });
     });
 
@@ -212,11 +297,13 @@ document.addEventListener('DOMContentLoaded', () => {
     renderSavedBookings();
 
     // Quando si clicca su "Prenota questa stanza" su una card stanza
+    function attachRoomBookingButtons() {
     bookRoomButtons.forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.preventDefault();
             const roomType = btn.getAttribute('data-room');
             roomSelect.value = roomType;
+            roomSelect.dispatchEvent(new Event('change'));
             
             if (!checkinInput.value || checkinInput.value < today) {
                 checkinInput.value = today;
@@ -235,6 +322,7 @@ document.addEventListener('DOMContentLoaded', () => {
             calculatePrice();
         });
     });
+    }
 
     // Funzione per calcolare le notti e il totale
     function calculatePrice() {
@@ -269,6 +357,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Event listeners per ricalcolare in tempo reale
     roomSelect.addEventListener('change', () => {
+        const selectedRoom = roomsByCode.get(roomSelect.value);
+        if (selectedRoom) {
+            [...guestsSelect.options].forEach(option => {
+                option.disabled = Number(option.value) > selectedRoom.maxOccupancy;
+            });
+            if (Number(guestsSelect.value) > selectedRoom.maxOccupancy) guestsSelect.value = '1';
+        }
         if (checkinInput.value) {
             const nextDay = new Date(checkinInput.value);
             nextDay.setDate(nextDay.getDate() + 1);
@@ -276,6 +371,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         calculatePrice();
     });
+
+    loadRooms();
 
     checkinInput.addEventListener('change', () => {
         const checkinVal = checkinInput.value;
