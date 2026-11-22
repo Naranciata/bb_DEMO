@@ -16,8 +16,11 @@ public class DatabaseConfig {
                 if (user == null) user = "bb_user";
                 if (password == null) password = "bb_password";
 
+                Class.forName("org.mariadb.jdbc.Driver");
                 connection = DriverManager.getConnection(url, user, password);
             }
+        } catch (ClassNotFoundException e) {
+            throw new DatabaseException("MariaDB JDBC driver not found", e);
         } catch (SQLException e) {
             throw new DatabaseException("Failed to connect to database", e);
         }

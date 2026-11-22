@@ -1,5 +1,9 @@
 package com.bbdemo;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.BufferedReader;
@@ -11,10 +15,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class BookingsHttpHandler implements HttpHandler {
+    private static final ObjectMapper JSON_MAPPER = new ObjectMapper()
+        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
@@ -31,6 +35,25 @@ public class BookingsHttpHandler implements HttpHandler {
             return;
         }
 
+        JsonNode requestJson = null;
+        if ("POST".equalsIgnoreCase(method)) {
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(exchange.getRequestBody(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+            if (body.toString().trim().isEmpty()) {
+                sendError(exchange, 400, "Il corpo della richiesta JSON è vuoto.");
+                return;
+            }
+            try {
+                requestJson = parseRequestJson(body.toString());
+            } catch (ValidationException e) {
+                sendError(exchange, 400, e.getMessage());
+                return;
+            }
+        }
+
         try (Connection connection = DatabaseConfig.getConnection()) {
             BookingRepository repository = new BookingRepository(connection);
             String jsonResponse;
@@ -41,38 +64,24 @@ public class BookingsHttpHandler implements HttpHandler {
                 jsonResponse = convertBookingsToJson(bookings);
                 statusCode = 200;
             } else if ("POST".equalsIgnoreCase(method)) {
-                String requestBody;
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(exchange.getRequestBody(), StandardCharsets.UTF_8))) {
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        sb.append(line);
-                    }
-                    requestBody = sb.toString();
-                }
-
-                if (requestBody == null || requestBody.trim().isEmpty()) {
-                    throw new ValidationException("Il corpo della richiesta JSON è vuoto.");
-                }
-
-                String rawCode = extractJsonString(requestBody, "bookingCode", "booking_code");
+                String rawCode = extractJsonString(requestJson, "bookingCode", "booking_code");
                 String bookingCode = (rawCode == null || rawCode.trim().isEmpty()) ? generateBookingCode() : rawCode;
 
-                Integer roomId = extractJsonInt(requestBody, "roomId", "room_id");
+                Integer roomId = extractJsonInt(requestJson, "roomId", "room_id");
                 if (roomId == null) {
                     throw new ValidationException("L'ID della camera (roomId) è obbligatorio.");
                 }
 
-                Integer guests = extractJsonInt(requestBody, "guests");
+                Integer guests = extractJsonInt(requestJson, "guests");
                 if (guests == null) {
                     guests = 1;
                 }
 
-                LocalDate checkInDate = extractJsonDate(requestBody, "checkInDate", "check_in_date", "checkIn", "checkin");
-                LocalDate checkOutDate = extractJsonDate(requestBody, "checkOutDate", "check_out_date", "checkOut", "checkout");
+                LocalDate checkInDate = extractJsonDate(requestJson, "checkInDate", "check_in_date", "checkIn", "checkin");
+                LocalDate checkOutDate = extractJsonDate(requestJson, "checkOutDate", "check_out_date", "checkOut", "checkout");
 
-                String guestNome = extractJsonString(requestBody, "guestNome", "guest_nome", "nome", "firstName", "guestName", "name");
-                String guestCognome = extractJsonString(requestBody, "guestCognome", "guest_cognome", "cognome", "lastName", "surname");
+                String guestNome = extractJsonString(requestJson, "guestNome", "guest_nome", "nome", "firstName", "guestName", "name");
+                String guestCognome = extractJsonString(requestJson, "guestCognome", "guest_cognome", "cognome", "lastName", "surname");
 
                 if ((guestCognome == null || guestCognome.trim().isEmpty()) && guestNome != null && guestNome.contains(" ")) {
                     int lastSpaceIdx = guestNome.lastIndexOf(' ');
@@ -84,12 +93,12 @@ public class BookingsHttpHandler implements HttpHandler {
                     }
                 }
 
-                String guestTelefono = extractJsonString(requestBody, "guestTelefono", "guest_telefono", "telefono", "phone");
-                String guestEmail = extractJsonString(requestBody, "guestEmail", "guest_email", "email");
-                String orarioArrivo = extractJsonString(requestBody, "orarioArrivo", "orario_arrivo", "arrivalTime", "orario");
-                String note = extractJsonString(requestBody, "note", "notes");
+                String guestTelefono = extractJsonString(requestJson, "guestTelefono", "guest_telefono", "telefono", "phone");
+                String guestEmail = extractJsonString(requestJson, "guestEmail", "guest_email", "email");
+                String orarioArrivo = extractJsonString(requestJson, "orarioArrivo", "orario_arrivo", "arrivalTime", "orario");
+                String note = extractJsonString(requestJson, "note", "notes");
 
-                Boolean privacyAcceptedObj = extractJsonBoolean(requestBody, "privacyAccepted", "privacy_accepted", "privacy");
+                Boolean privacyAcceptedObj = extractJsonBoolean(requestJson, "privacyAccepted", "privacy_accepted", "privacy");
                 boolean privacyAccepted = privacyAcceptedObj != null ? privacyAcceptedObj : true;
 
                 Booking booking = new Booking(
@@ -176,27 +185,27 @@ public class BookingsHttpHandler implements HttpHandler {
         return sb.toString();
     }
 
-    private String extractJsonString(String json, String... keys) {
+    static JsonNode parseRequestJson(String requestBody) {
+        try {
+            JsonNode json = JSON_MAPPER.readTree(requestBody);
+            if (json == null || !json.isObject()) {
+                throw new ValidationException("Il corpo della richiesta JSON deve essere un oggetto.");
+            }
+            return json;
+        } catch (JsonProcessingException e) {
+            throw new ValidationException("Il corpo della richiesta non contiene JSON valido.");
+        }
+    }
+
+    String extractJsonString(JsonNode json, String... keys) {
         for (String key : keys) {
-            Pattern p = Pattern.compile("\"" + key + "\"\\s*:\\s*\"([^\"]*)\"");
-            Matcher m = p.matcher(json);
-            if (m.find()) {
-                return m.group(1);
-            }
-            Pattern p2 = Pattern.compile("\"" + key + "\"\\s*:\\s*([^,}\\s]+)");
-            Matcher m2 = p2.matcher(json);
-            if (m2.find()) {
-                String val = m2.group(1);
-                if (val.startsWith("\"") && val.endsWith("\"")) {
-                    return val.substring(1, val.length() - 1);
-                }
-                return val;
-            }
+            JsonNode value = json.get(key);
+            if (value != null && !value.isNull() && value.isValueNode()) return value.asText();
         }
         return null;
     }
 
-    private Integer extractJsonInt(String json, String... keys) {
+    Integer extractJsonInt(JsonNode json, String... keys) {
         String val = extractJsonString(json, keys);
         if (val == null || val.isEmpty() || "null".equalsIgnoreCase(val)) return null;
         try {
@@ -206,13 +215,21 @@ public class BookingsHttpHandler implements HttpHandler {
         }
     }
 
-    private Boolean extractJsonBoolean(String json, String... keys) {
-        String val = extractJsonString(json, keys);
-        if (val == null || val.isEmpty() || "null".equalsIgnoreCase(val)) return null;
-        return Boolean.parseBoolean(val);
+    Boolean extractJsonBoolean(JsonNode json, String... keys) {
+        for (String key : keys) {
+            JsonNode value = json.get(key);
+            if (value == null || value.isNull()) continue;
+            if (value.isBoolean()) return value.booleanValue();
+            if (value.isTextual()) {
+                if ("true".equalsIgnoreCase(value.textValue())) return true;
+                if ("false".equalsIgnoreCase(value.textValue())) return false;
+            }
+            return false;
+        }
+        return null;
     }
 
-    private LocalDate extractJsonDate(String json, String... keys) {
+    LocalDate extractJsonDate(JsonNode json, String... keys) {
         String val = extractJsonString(json, keys);
         if (val == null || val.isEmpty() || "null".equalsIgnoreCase(val)) return null;
         try {
