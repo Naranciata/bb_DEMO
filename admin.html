@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Area Amministrativa - B&B DEMO</title>
+    <link rel="stylesheet" href="stile.css">
+    <style>
+        .admin-main {
+            max-width: 1200px;
+            margin: 30px auto;
+            padding: 0 20px;
+        }
+        .admin-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .admin-header h1 {
+            color: #4a3b32;
+            font-family: 'Georgia', serif;
+            font-size: 1.8rem;
+        }
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .kpi-card {
+            background: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            border-left: 4px solid #a3704c;
+        }
+        .kpi-card h3 {
+            font-size: 0.9rem;
+            color: #666;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .kpi-card .kpi-value {
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: #2c2c2c;
+        }
+        .kpi-card.pending { border-left-color: #d49a36; }
+        .kpi-card.confirmed { border-left-color: #4b9b72; }
+        .booking-status { display:inline-block; padding:4px 9px; border-radius:999px; font-size:.78rem; font-weight:700; white-space:nowrap; }
+        .status-pending { color:#805500; background:#fff0c7; }
+        .status-confirmed { color:#17633d; background:#d9f2e3; }
+        .status-cancelled { color:#8a3030; background:#f8dddd; }
+        .modal-content { max-height:90vh; overflow-y:auto; }
+        .modal-actions { display:flex; flex-wrap:wrap; gap:9px; margin:14px 0; }
+        .modal-actions .btn-action { padding:9px 12px; }
+        .btn-danger { background:#a94442; }
+        .btn-danger:hover { background:#843534; }
+        .contact-link { display:inline-block; margin-top:6px; text-decoration:none; }
+        .edit-form { display:none; margin:14px 0; padding:16px; background:#faf8f4; border:1px solid #eee5d8; border-radius:8px; }
+        .edit-form.active { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+        .edit-form label { display:flex; flex-direction:column; gap:5px; color:#555; font-size:.85rem; font-weight:600; }
+        .edit-form input,.edit-form select,.edit-form textarea { width:100%; box-sizing:border-box; padding:9px; border:1px solid #ddd; border-radius:5px; font:inherit; }
+        .edit-form .wide { grid-column:1/-1; }
+        .action-error { display:none; color:#9c2929; background:#fff0ef; padding:10px; border-radius:5px; margin:8px 0; }
+        @media(max-width:600px) { .edit-form.active { grid-template-columns:1fr; } .edit-form .wide { grid-column:auto; } }
+        .filters-section {
+            background: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            margin-bottom: 25px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .filter-group {
+            flex: 1;
+            min-width: 200px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .filter-group label {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: #555;
+        }
+        .filter-group input, .filter-group select {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 0.95rem;
+            background: #fff;
+        }
+        .table-container {
+            background: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            overflow-x: auto;
+            margin-bottom: 30px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.95rem;
+        }
+        th, td {
+            padding: 14px 16px;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            background-color: #f9f6f0;
+            color: #4a3b32;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        th:hover {
+            background-color: #f0ebe1;
+        }
+        th::after {
+            content: ' ↕';
+            font-size: 0.8rem;
+            color: #888;
+        }
+        th.asc::after {
+            content: ' ▲';
+            color: #a3704c;
+        }
+        th.desc::after {
+            content: ' ▼';
+            color: #a3704c;
+        }
+        tbody tr:hover {
+            background-color: #fcfbfa;
+        }
+        .btn-action {
+            background-color: #a3704c;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: background 0.2s;
+        }
+        .btn-action:hover {
+            background-color: #8c5d3d;
+        }
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            width: 90%;
+            max-width: 550px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            position: relative;
+        }
+        .modal-content h2 {
+            margin-bottom: 20px;
+            color: #4a3b32;
+            font-family: 'Georgia', serif;
+        }
+        .modal-details {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-bottom: 20px;
+            font-size: 0.95rem;
+        }
+        .modal-details div {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 1px solid #f1f1f1;
+            padding-bottom: 8px;
+        }
+        .modal-details strong {
+            color: #555;
+        }
+        .modal-close-btn {
+            background-color: #666;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            width: 100%;
+        }
+        .modal-close-btn:hover {
+            background-color: #555;
+        }
+        /* State banners */
+        .state-banner {
+            text-align: center;
+            padding: 40px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            margin: 40px 0;
+        }
+        .spinner {
+            width: 40px; height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #a3704c;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .error-banner {
+            color: #d9534f;
+            background: #fdf7f7;
+            border: 1px solid #f5c6cb;
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+            margin: 40px 0;
+        }
+        .error-banner button {
+            margin-top: 15px;
+            background: #d9534f;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .error-banner button:hover {
+            background: #c9302c;
+        }
+        .empty-state {
+            text-align: center;
+            padding: 30px;
+            color: #777;
+        }
+        /* Area riservata: palette scura e griglie elastiche */
+        body { background:#111315; color:#e8e4df; }
+        .admin-main { max-width:1440px; padding:0 clamp(16px,3vw,40px); }
+        .admin-header { margin-bottom:24px; }
+        .admin-header h1,.modal-content h2 { color:#f0e7dc; }
+        .kpi-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr)); gap:16px; }
+        .kpi-card,.filters-section,.table-container,.state-banner { background:#1b1e20; color:#e8e4df; border:1px solid #303437; box-shadow:0 10px 28px #0003; }
+        .kpi-card { border-left:3px solid #b88a61; }
+        .kpi-card h3,.filter-group label { color:#aaa39a; }
+        .kpi-card .kpi-value { color:#f3ede7; }
+        .filters-section { display:grid; grid-template-columns:minmax(260px,2fr) minmax(210px,1fr) auto; align-items:end; gap:16px; }
+        .filter-group { min-width:0; }
+        .filters-section .filter-group:last-child { min-width:0 !important; flex:initial !important; justify-content:flex-end; }
+        .filter-group input,.filter-group select { width:100%; box-sizing:border-box; min-width:0; background:#121416; color:#eee9e2; border-color:#414548; }
+        .filter-group input:focus,.filter-group select:focus,.edit-form input:focus,.edit-form select:focus,.edit-form textarea:focus { outline:2px solid #a97950; outline-offset:1px; }
+        .table-container { overflow-x:auto; }
+        #bookings-table { table-layout:fixed; min-width:960px; color:#e8e4df; }
+        #bookings-table th,#bookings-table td { padding:12px 10px; border-color:#303437; overflow-wrap:anywhere; }
+        #bookings-table th { background:#242729; color:#d9c4af; }
+        #bookings-table th:hover { background:#303437; }
+        #bookings-table th:not([data-sort]) { cursor:default; }
+        #bookings-table th:not([data-sort])::after { content:''; }
+        #bookings-table tbody tr:hover { background:#232729; }
+        #bookings-table th:nth-child(1),#bookings-table td:nth-child(1) { width:11%; }
+        #bookings-table th:nth-child(2),#bookings-table td:nth-child(2) { width:14%; }
+        #bookings-table th:nth-child(3),#bookings-table td:nth-child(3) { width:15%; }
+        #bookings-table th:nth-child(4),#bookings-table td:nth-child(4),#bookings-table th:nth-child(5),#bookings-table td:nth-child(5) { width:11%; }
+        #bookings-table th:nth-child(6),#bookings-table td:nth-child(6) { width:6%; }
+        #bookings-table th:nth-child(7),#bookings-table td:nth-child(7) { width:11%; }
+        #bookings-table th:nth-child(8),#bookings-table td:nth-child(8) { width:12%; }
+        #bookings-table th:nth-child(9),#bookings-table td:nth-child(9) { width:9%; }
+        #bookings-table .detail-btn { white-space:normal; padding:7px 9px; }
+        .booking-status { white-space:normal; text-align:center; }
+        .modal-overlay { background:#08090bd9; padding:18px; box-sizing:border-box; }
+        .modal-content { width:min(100%,720px); max-width:720px; max-height:calc(100vh - 36px); padding:24px; background:#1b1e20; color:#e9e4de; border:1px solid #3a3d3e; border-radius:12px; box-shadow:0 24px 70px #0009; }
+        .modal-content h2 { margin-bottom:16px; font-size:1.45rem; }
+        .modal-details { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; margin-bottom:12px; font-size:.9rem; }
+        .modal-details > div { min-width:0; align-items:flex-start; justify-content:space-between; gap:12px; padding:8px 0; border-color:#303437; }
+        .modal-details strong { color:#b9aa9a; flex:0 0 auto; }
+        .modal-details span { color:#eee9e2; text-align:right; overflow-wrap:anywhere; }
+        .modal-details > div:nth-child(1),.modal-details > div:nth-child(2),.modal-details > div:nth-child(3),.modal-details > div:last-child { grid-column:1/-1; }
+        .modal-details > div:nth-child(5),.modal-details > div:nth-child(6) { align-items:center; }
+        .modal-details > div:nth-child(5) span,.modal-details > div:nth-child(6) span { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+        .contact-link { margin:0; padding:5px 9px; font-size:.78rem; }
+        .modal-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; padding-top:14px; border-top:1px solid #343739; }
+        .modal-actions .btn-action { min-height:38px; }
+        .modal-close-btn { width:auto; min-height:38px; padding:8px 16px; background:#44494c; }
+        .modal-close-btn:hover { background:#565c60; }
+        .edit-form { background:#151719; border-color:#373b3d; }
+        .edit-form label { color:#c5b9ad; }
+        .edit-form input,.edit-form select,.edit-form textarea { background:#202426; color:#eee9e2; border-color:#414749; }
+        .action-error { color:#ffd6d2; background:#472523; }
+        .payment-box { display:none; margin:12px 0; padding:16px; border:1px solid #8d6848; border-radius:9px; background:linear-gradient(135deg,#2a241e,#1b1e20); }
+        .payment-box.active { display:block; }
+        .payment-box h3 { margin:0 0 6px; color:#f0d4b6; font-size:1rem; }
+        .payment-box p { margin:6px 0 12px; color:#c8bfb6; font-size:.9rem; }
+        .payment-url-row { display:flex; gap:8px; align-items:center; }
+        .payment-url { flex:1; min-width:0; padding:9px; border:1px solid #47413a; border-radius:6px; color:#f4d1ad; background:#121416; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .payment-send-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+        .payment-send-actions button:disabled { opacity:.45; cursor:not-allowed; }
+        .payment-contact-hint { display:block; margin-top:5px; color:#b4aaa0; font-size:.8rem; }
+        .price-breakdown { display:flex; flex-direction:column; align-items:flex-end; gap:3px; }
+        .price-breakdown .grand-total { color:#f1d1ad; font-size:1.05rem; font-weight:700; }
+        .edit-form .price-note { color:#aaa39a; font-size:.76rem; font-weight:400; }
+        .status-payment-pending { color:#734c08; background:#f8e3b3; }
+        .tax-field { grid-column:1/-1; }
+        .error-banner { color:#ffd6d2; background:#2a1d1d; border-color:#673b38; }
+        .empty-state { color:#aaa39a; }
+        @media(max-width:850px) {
+            .filters-section { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+            .filters-section .filter-group:last-child { grid-column:1/-1; }
+            #bookings-table th:nth-child(6),#bookings-table td:nth-child(6) { display:none; }
+            #bookings-table { min-width:790px; }
+        }
+        @media(max-width:560px) {
+            .admin-main { margin-top:20px; }
+            .admin-header { align-items:flex-start; }
+            .filters-section { grid-template-columns:1fr; }
+            .filters-section .filter-group:last-child { grid-column:auto; }
+            .filters-section .filter-group:last-child button { width:100%; }
+            .modal-content { padding:18px; }
+            .modal-details { grid-template-columns:1fr; }
+            .modal-details > div { grid-column:auto !important; }
+            .modal-actions { justify-content:stretch; }
+            .modal-actions .btn-action,.modal-close-btn { flex:1 1 100%; }
+            .edit-form.active { grid-template-columns:1fr; }
+            .edit-form .wide { grid-column:auto; }
+        }
+    </style>
+</head>
+<body>
+    <header class="site-header">
+        <div class="nav-container">
+            <a href="index.html" class="logo">B&B DEMO</a>
+            <nav class="nav-menu">
+                <a href="index.html">Torna al Sito</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="admin-main">
+        <div class="admin-header">
+            <h1>Gestione Prenotazioni &amp; KPI</h1>
+            <button id="refresh-btn" class="btn-action" style="padding: 10px 16px;">Aggiorna Dati</button>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading-state" class="state-banner">
+            <div class="spinner"></div>
+            <p>Caricamento dati dal server in corso...</p>
+        </div>
+
+        <!-- Error State -->
+        <div id="error-state" class="error-banner" style="display: none;">
+            <p id="error-message">Errore durante il caricamento dei dati.</p>
+            <button id="retry-btn">Riprova</button>
+        </div>
+
+        <!-- Dashboard Content -->
+        <div id="dashboard-content" style="display: none;">
+            <!-- KPI Cards -->
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <h3>Totale Prenotazioni</h3>
+                    <div id="kpi-total-bookings" class="kpi-value">0</div>
+                </div>
+                <div class="kpi-card">
+                    <h3>Notti Totali</h3>
+                    <div id="kpi-total-nights" class="kpi-value">0</div>
+                </div>
+                <div class="kpi-card">
+                    <h3>Ricavo Stimato</h3>
+                    <div id="kpi-total-revenue" class="kpi-value">€ 0.00</div>
+                </div>
+                <div class="kpi-card pending"><h3>In attesa</h3><div id="kpi-pending" class="kpi-value">0</div></div>
+                <div class="kpi-card confirmed"><h3>Confermate</h3><div id="kpi-confirmed" class="kpi-value">0</div></div>
+            </div>
+
+            <!-- Filters -->
+            <div class="filters-section">
+                <div class="filter-group">
+                    <label for="search-input">Cerca (Codice / Ospite / Email)</label>
+                    <input type="text" id="search-input" placeholder="Es. ROSSI, BBP-..., email@...">
+                </div>
+                <div class="filter-group">
+                    <label for="room-filter">Filtra per Camera</label>
+                    <select id="room-filter">
+                        <option value="">Tutte le camere</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label>&nbsp;</label>
+                    <button id="reset-filters" class="btn-action" style="background-color: #666;">Reset</button>
+                </div>
+            </div>
+
+            <!-- Table -->
+            <div class="table-container">
+                <table id="bookings-table">
+                    <thead>
+                        <tr>
+                            <th data-sort="bookingCode">Codice</th>
+                            <th data-sort="roomName">Camera</th>
+                            <th data-sort="guestFullName">Ospite</th>
+                            <th data-sort="checkInDate">Check-in</th>
+                            <th data-sort="checkOutDate">Check-out</th>
+                            <th data-sort="nights">Notti</th>
+                            <th data-sort="totalPrice">Totale</th>
+                            <th>Stato</th>
+                            <th>Azioni</th>
+                        </tr>
+                    </thead>
+                    <tbody id="bookings-tbody">
+                        <!-- Populated by admin.js -->
+                    </tbody>
+                </table>
+                <div id="empty-table-state" class="empty-state" style="display: none;">
+                    Nessuna prenotazione trovata con i filtri selezionati.
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Dettaglio -->
+    <div id="detail-modal" class="modal-overlay">
+        <div class="modal-content">
+            <h2>Dettagli Prenotazione</h2>
+            <div class="modal-details" id="modal-details-container">
+                <!-- Populated dynamically -->
+            </div>
+            <div class="modal-actions" id="modal-actions"></div>
+            <div class="action-error" id="action-error" role="alert"></div>
+            <section class="payment-box" id="payment-link-box" aria-live="polite">
+                <h3>Link generato (link fittizio)</h3>
+                <p>Questo link è dimostrativo e non consente un pagamento reale.</p>
+                <div class="payment-url-row"><a class="payment-url" id="payment-url" target="_blank" rel="noopener"></a><button class="btn-action" type="button" data-payment-action="copy">Copia</button></div>
+                <p>Dove vuoi inviarlo?</p>
+                <div class="payment-send-actions">
+                    <button class="btn-action" id="payment-whatsapp" type="button">WhatsApp</button>
+                    <button class="btn-action" id="payment-email" type="button">Email</button>
+                    <button class="btn-action" id="payment-gmail" type="button">Apri Gmail</button>
+                    <button class="btn-action" id="payment-outlook" type="button">Apri Outlook</button>
+                    <button class="btn-action" type="button" data-payment-action="copy-message">Copia messaggio</button>
+                </div>
+                <span class="payment-contact-hint" id="payment-contact-hint"></span>
+            </section>
+            <form class="edit-form" id="booking-edit-form">
+                <label>Camera<select name="roomId" id="edit-room"></select></label>
+                <label>Stato<select name="status"><option value="PENDING">In attesa</option><option value="CANCELLED">Annullata</option></select></label>
+                <label>Check-in<input name="checkInDate" type="date" required></label>
+                <label>Check-out<input name="checkOutDate" type="date" required></label>
+                <label class="tax-field">Tassa di soggiorno (€)<input name="touristTax" type="number" min="0" step="0.01" required><span class="price-note">Suggerimento demo: €2,00 per ospite/notte. Verifica e modifica l’importo secondo la tariffa applicabile.</span></label>
+                <label class="wide">Orario arrivo<input name="orarioArrivo" type="text"></label>
+                <label class="wide">Note<textarea name="note" rows="3"></textarea></label>
+                <button class="btn-action" type="submit">Salva modifiche</button>
+                <button class="btn-action" type="button" id="cancel-edit" style="background:#666">Annulla</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="admin.js"></script>
+</body>
+</html>

@@ -74,9 +74,6 @@ document.addEventListener('DOMContentLoaded', () => {
     roomsGrid.before(roomsLoadError);
     let bookRoomButtons = [];
     let roomsByCode = new Map();
-    let backendBookings = [];
-    const clearStorageBtn = document.getElementById('clear-storage-btn');
-    const savedBookingsContainer = document.getElementById('saved-bookings-container');
 
     const roomPresentation = {
         deluxe: { image: 'img/1-deluxe.jpg', description: 'Spaziosa e luminosa, arredata con mobili d\'epoca e affaccio sul giardino interno.', amenities: ['Wi-Fi Gratuito', 'Aria Condizionata', 'Bagno privato con doccia idromassaggio'] },
@@ -183,44 +180,6 @@ document.addEventListener('DOMContentLoaded', () => {
         })[character]);
     }
 
-    function toBookingViewModel(booking) {
-        const room = roomsByCode.get(booking.roomValue)
-            || [...roomsByCode.values()].find(item => Number(item.roomId) === Number(booking.roomId));
-
-        return {
-            id: booking.bookingCode || booking.id || '',
-            roomName: room?.roomName || booking.roomValue || (booking.roomId ? `Camera ${booking.roomId}` : 'Camera'),
-            roomValue: booking.roomValue || room?.roomCode || '',
-            guests: booking.guests ?? '',
-            checkin: booking.checkInDate || booking.checkin || '',
-            checkout: booking.checkOutDate || booking.checkout || '',
-            nights: booking.nights ?? '',
-            pricePerNight: booking.pricePerNight ?? '',
-            totalPrice: booking.totalPrice ?? '',
-            guestNome: booking.guestNome || '',
-            guestCognome: booking.guestCognome || '',
-            guestName: booking.guestName || '',
-            guestTelefono: booking.guestTelefono || '',
-            guestEmail: booking.guestEmail || '',
-            orarioArrivo: booking.orarioArrivo || '',
-            note: booking.note || '',
-            createdAt: booking.createdAt || ''
-        };
-    }
-
-    async function loadBookings() {
-        const response = await fetch(`${API_BASE_URL}/bookings`);
-        const result = await response.json().catch(() => null);
-        if (!response.ok) {
-            throw new Error(result?.error || `Il server ha risposto con HTTP ${response.status}.`);
-        }
-        if (!Array.isArray(result)) {
-            throw new Error('La risposta del server non contiene uno storico prenotazioni valido.');
-        }
-        backendBookings = result;
-        renderSavedBookings();
-    }
-
     // Filtri Stanze
     const filterButtons = document.querySelectorAll('.filter-btn');
 
@@ -308,81 +267,32 @@ document.addEventListener('DOMContentLoaded', () => {
         return true;
     }
 
-    // Mostra lo storico ufficiale dal backend e conserva a parte le vecchie voci locali.
-    function renderSavedBookings() {
-        const localBookings = JSON.parse(localStorage.getItem('bb_bookings')) || [];
-        const serverBookings = backendBookings.map(toBookingViewModel);
-        if (serverBookings.length === 0 && localBookings.length === 0) {
-            savedBookingsContainer.innerHTML = '<p style="color: #777; font-style: italic; text-align: center;">Nessuna prenotazione presente.</p>';
-            return;
-        }
-
-        const renderItems = bookings => bookings.map((booking, index) => {
-            const b = toBookingViewModel(booking);
-            let guestFullName = '';
-            if (b.guestNome && b.guestCognome) {
-                guestFullName = `${b.guestNome} ${b.guestCognome}`;
-            } else if (b.guestName) {
-                guestFullName = b.guestName;
-            } else {
-                guestFullName = 'Ospite';
-            }
-            let guestPhone = b.guestTelefono || 'Non specificato';
-            let arrivalTime = b.orarioArrivo || 'Non specificato';
-            let noteItemHtml = b.note ? `<p><strong>Note:</strong> ${escapeHtml(b.note)}</p>` : '';
-
-            return `
-                <div class="saved-booking-item">
-                    <p><strong>#${index + 1} - Codice:</strong> ${escapeHtml(b.id)}</p>
-                    <p><strong>Ospite:</strong> ${escapeHtml(guestFullName)} | <strong>Tel:</strong> ${escapeHtml(guestPhone)} (${escapeHtml(b.guestEmail || 'N/D')})</p>
-                    <p><strong>Camera:</strong> ${escapeHtml(b.roomName)} | <strong>Arrivo:</strong> ${escapeHtml(arrivalTime)}</p>
-                    ${noteItemHtml}
-                    <p><strong>Periodo:</strong> ${escapeHtml(b.checkin)} ➔ ${escapeHtml(b.checkout)} (${escapeHtml(b.nights)} notti) | <strong>Totale:</strong> €${escapeHtml(b.totalPrice)}</p>
-                </div>
-            `;
-        }).join('');
-
-        let html = '';
-        if (serverBookings.length > 0) {
-            html += `<h4 style="margin-bottom: 10px; color: #4a3b32;">Prenotazioni del gestionale (${serverBookings.length}):</h4>`;
-            html += renderItems(backendBookings);
-        }
-        if (localBookings.length > 0) {
-            html += `<h4 style="margin: 20px 0 10px; color: #4a3b32;">Vecchie prenotazioni locali, solo in questo browser (${localBookings.length}):</h4>`;
-            html += renderItems(localBookings);
-        }
-        savedBookingsContainer.innerHTML = html;
-    }
-
-    // Carica lo storico all'avvio
-    renderSavedBookings();
-
     // Quando si clicca su "Prenota questa stanza" su una card stanza
     function attachRoomBookingButtons() {
-    bookRoomButtons.forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const roomType = btn.getAttribute('data-room');
-            roomSelect.value = roomType;
-            roomSelect.dispatchEvent(new Event('change'));
-            
-            if (!checkinInput.value || checkinInput.value < today) {
-                checkinInput.value = today;
-                const nextDay = new Date();
-                nextDay.setDate(nextDay.getDate() + 1);
-                const nextDayStr = getLocalDateString(nextDay);
-                checkoutInput.min = nextDayStr;
-                if (!checkoutInput.value || checkoutInput.value <= today) {
-                    checkoutInput.value = nextDayStr;
+        bookRoomButtons.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const roomType = btn.getAttribute('data-room');
+                roomSelect.value = roomType;
+                roomSelect.dispatchEvent(new Event('change'));
+                
+                if (!checkinInput.value || checkinInput.value < today) {
+                    checkinInput.value = today;
+                    const nextDay = new Date();
+                    nextDay.setDate(nextDay.getDate() + 1);
+                    const nextDayStr = getLocalDateString(nextDay);
+                    checkoutInput.min = nextDayStr;
+                    if (!checkoutInput.value || checkoutInput.value <= today) {
+                        checkoutInput.value = nextDayStr;
+                    }
                 }
-            }
-            updateArrivalTimeOptions();
+                updateArrivalTimeOptions();
 
-            // Scorri dolcemente alla sezione prenotazione
-            document.getElementById('prenota').scrollIntoView({ behavior: 'smooth' });
-            calculatePrice();
+                // Scorri dolcemente alla sezione prenotazione
+                document.getElementById('prenota').scrollIntoView({ behavior: 'smooth' });
+                calculatePrice();
+            });
         });
-    });
     }
 
     // Funzione per calcolare le notti e il totale
@@ -433,13 +343,7 @@ document.addEventListener('DOMContentLoaded', () => {
         calculatePrice();
     });
 
-    loadRooms().then(() => loadBookings()).catch(error => {
-        renderSavedBookings();
-        const loadError = document.createElement('p');
-        loadError.className = 'form-error-box';
-        loadError.textContent = `Impossibile caricare lo storico dal gestionale: ${error.message}`;
-        savedBookingsContainer.prepend(loadError);
-    });
+    loadRooms();
 
     checkinInput.addEventListener('change', () => {
         const checkinVal = checkinInput.value;
@@ -682,57 +586,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 throw new Error('Il server non ha restituito la conferma della prenotazione.');
             }
 
-            const confirmedBooking = toBookingViewModel(result);
-            backendBookings = [
-                result,
-                ...backendBookings.filter(booking => booking.bookingCode !== result.bookingCode)
-            ];
-            renderSavedBookings();
-
-            const noteSummaryHtml = confirmedBooking.note
-                ? `<p><strong>Note:</strong> ${escapeHtml(confirmedBooking.note)}</p>`
+            const room = roomsByCode.get(result.roomValue) || [...roomsByCode.values()].find(item => Number(item.roomId) === Number(result.roomId));
+            const roomName = room?.roomName || result.roomValue || (result.roomId ? `Camera ${result.roomId}` : 'Camera');
+            const noteSummaryHtml = result.note
+                ? `<p><strong>Note:</strong> ${escapeHtml(result.note)}</p>`
                 : '';
             summaryContent.innerHTML = `
-                <p><strong>Codice Prenotazione:</strong> ${escapeHtml(confirmedBooking.id)}</p>
-                <p><strong>Nome:</strong> ${escapeHtml(confirmedBooking.guestNome)}</p>
-                <p><strong>Cognome:</strong> ${escapeHtml(confirmedBooking.guestCognome)}</p>
-                <p><strong>Telefono:</strong> ${escapeHtml(confirmedBooking.guestTelefono)}</p>
-                <p><strong>Email:</strong> ${escapeHtml(confirmedBooking.guestEmail)}</p>
-                <p><strong>Camera:</strong> ${escapeHtml(confirmedBooking.roomName)}</p>
-                <p><strong>Ospiti:</strong> ${escapeHtml(confirmedBooking.guests)}</p>
-                <p><strong>Orario Arrivo:</strong> ${escapeHtml(confirmedBooking.orarioArrivo)}</p>
+                <p><strong>Codice Prenotazione:</strong> ${escapeHtml(result.bookingCode)}</p>
+                <p><strong>Nome:</strong> ${escapeHtml(result.guestNome)}</p>
+                <p><strong>Cognome:</strong> ${escapeHtml(result.guestCognome)}</p>
+                <p><strong>Telefono:</strong> ${escapeHtml(result.guestTelefono)}</p>
+                <p><strong>Email:</strong> ${escapeHtml(result.guestEmail)}</p>
+                <p><strong>Camera:</strong> ${escapeHtml(roomName)}</p>
+                <p><strong>Ospiti:</strong> ${escapeHtml(result.guests)}</p>
+                <p><strong>Orario Arrivo:</strong> ${escapeHtml(result.orarioArrivo)}</p>
                 ${noteSummaryHtml}
-                <p><strong>Periodo:</strong> Dal ${escapeHtml(confirmedBooking.checkin)} al ${escapeHtml(confirmedBooking.checkout)} (${escapeHtml(confirmedBooking.nights)} notti)</p>
-                <p><strong>Totale:</strong> <span style="color: #27ae60; font-weight: bold; font-size: 1.1rem;">€${escapeHtml(confirmedBooking.totalPrice)}</span></p>
-                <p style="margin-top: 10px; font-style: italic; color: #555;">Prenotazione confermata dal gestionale.</p>
+                <p><strong>Periodo:</strong> Dal ${escapeHtml(result.checkInDate)} al ${escapeHtml(result.checkOutDate)} (${escapeHtml(result.nights)} notti)</p>
+                <p><strong>Totale:</strong> <span style="color: #27ae60; font-weight: bold; font-size: 1.1rem;">€${escapeHtml(result.totalPrice)}</span></p>
+                <p style="margin-top: 10px; font-style: italic; color: #555;">Prenotazione confermata.</p>
             `;
             bookingSummaryBox.style.display = 'block';
             bookingSummaryBox.scrollIntoView({ behavior: 'smooth' });
 
             bookingForm.reset();
             priceCalcBox.style.display = 'none';
-
-            try {
-                await loadBookings();
-            } catch (error) {
-                const refreshWarning = document.createElement('p');
-                refreshWarning.className = 'form-error-box';
-                refreshWarning.textContent = `Prenotazione confermata, ma lo storico non si è aggiornato: ${error.message}`;
-                summaryContent.append(refreshWarning);
-            }
         } catch (error) {
             showError(`Prenotazione non inviata: ${error.message || 'errore di comunicazione con il gestionale.'}`);
         } finally {
             submitButton.disabled = false;
-        }
-    });
-
-    // Cancella esclusivamente le vecchie voci locali, senza intervenire sul gestionale.
-    clearStorageBtn.addEventListener('click', () => {
-        if (confirm('Vuoi cancellare le vecchie prenotazioni salvate solo in questo browser? Le prenotazioni del gestionale non verranno eliminate.')) {
-            localStorage.removeItem('bb_bookings');
-            renderSavedBookings();
-            alert('Storico locale del browser cancellato. Le prenotazioni del gestionale sono rimaste invariate.');
         }
     });
 });

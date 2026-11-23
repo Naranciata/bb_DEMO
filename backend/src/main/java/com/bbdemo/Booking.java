@@ -20,5 +20,7 @@ public record Booking(
     String guestEmail,
     String orarioArrivo,
     String note,
-    LocalDateTime createdAt
+    String status,
+    LocalDateTime createdAt,
+    Double touristTax
 ) {}

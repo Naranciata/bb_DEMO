@@ -19,15 +19,22 @@ CREATE TABLE bookings (
   nights INT NOT NULL CHECK (nights > 0),
   price_per_night DECIMAL(10,2) NOT NULL CHECK (price_per_night > 0),
   total_price DECIMAL(10,2) NOT NULL CHECK (total_price >= 0),
+  tourist_tax DECIMAL(10,2) NOT NULL DEFAULT 0.00 CHECK (tourist_tax >= 0),
   guest_nome VARCHAR(100) NOT NULL,
   guest_cognome VARCHAR(100) NOT NULL,
   guest_telefono VARCHAR(25) NOT NULL,
   guest_email VARCHAR(255) NOT NULL CHECK (guest_email REGEXP '^[^@]+@[^@]+\.[^@]+$'),
   orario_arrivo VARCHAR(50) NOT NULL,
   note TEXT,
+  status ENUM('PENDING', 'PAYMENT_PENDING', 'CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (room_id) REFERENCES rooms(room_id)
 );
+
+-- Safe to run against existing bb_demo databases; existing bookings become PENDING.
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS status ENUM('PENDING', 'CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'PENDING';
+ALTER TABLE bookings MODIFY COLUMN status ENUM('PENDING', 'PAYMENT_PENDING', 'CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'PENDING';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS tourist_tax DECIMAL(10,2) NOT NULL DEFAULT 0.00 CHECK (tourist_tax >= 0);
 
 -- Initial rooms data aligned with frontend (deluxe, romantica, panoramica, superior, familiare)
 INSERT INTO rooms (room_code, room_name, price_per_night, category, max_occupancy) VALUES

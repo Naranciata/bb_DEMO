@@ -85,4 +85,29 @@ class BookingsHttpHandlerTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void acceptsUpdateAndStatusPayloadsAndRejectsInvalidStatusAtRepositoryBoundary() {
+        JsonNode update = BookingsHttpHandler.parseRequestJson("{\"roomId\":2,\"checkInDate\":\"2030-05-01\",\"checkOutDate\":\"2030-05-03\",\"orarioArrivo\":\"17:00\",\"note\":\"richiesta\",\"status\":\"CONFIRMED\"}");
+        assertEquals(2, handler.extractJsonInt(update,"roomId"));
+        assertEquals(LocalDate.of(2030,5,1),handler.extractJsonDate(update,"checkInDate"));
+        assertEquals("CONFIRMED",handler.extractJsonString(update,"status"));
+
+        JsonNode patch = BookingsHttpHandler.parseRequestJson("{\"status\":\"CANCELLED\"}");
+        assertEquals("CANCELLED",handler.extractJsonString(patch,"status"));
+        assertThrows(ValidationException.class, () -> new BookingRepository(null).updateStatus("BK-ABC123","UNKNOWN"));
+    }
+
+    @Test
+    void paymentLinkPostIsNotRoutedAsBookingCreationAndKeepsExistingRoomWhenOmitted() {
+        Booking existing = new Booking(1, "BK-ABC123", 7, "Camera", 2,
+            LocalDate.of(2030, 5, 1), LocalDate.of(2030, 5, 3), 2, 100, 204,
+            "Ada", "Lovelace", "+39123456789", "ada@example.test", "18:00", "",
+            "PENDING", null, 4.0);
+
+        assertTrue(BookingsHttpHandler.isBookingCollectionPost("POST", false));
+        assertFalse(BookingsHttpHandler.isBookingCollectionPost("POST", true));
+        assertEquals(7, BookingsHttpHandler.resolveRoomId(null, existing));
+        assertEquals(12, BookingsHttpHandler.resolveRoomId(12, existing));
+    }
 }

@@ -54,7 +54,9 @@ public class SmokeTest {
                 "mario.rossi@example.com",
                 "15:00",
                 "Smoke test booking",
-                null
+                "PENDING",
+                null,
+                0.0
             );
 
             repo.saveBooking(validBooking, true);
@@ -83,7 +85,9 @@ public class SmokeTest {
                 "luigi.verdi@example.com",
                 "16:00",
                 "Overlapping test booking",
-                null
+                "PENDING",
+                null,
+                0.0
             );
 
             try {

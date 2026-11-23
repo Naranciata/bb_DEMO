@@ -19,6 +19,11 @@ import java.util.List;
 public class BookingsHttpHandler implements HttpHandler {
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper()
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private final PaymentLinkService paymentLinkService;
+
+    public BookingsHttpHandler() { this(PaymentLinkServiceFactory.fromEnvironment()); }
+
+    BookingsHttpHandler(PaymentLinkService paymentLinkService) { this.paymentLinkService = paymentLinkService; }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
@@ -30,13 +35,20 @@ public class BookingsHttpHandler implements HttpHandler {
             return;
         }
 
-        if (!"GET".equalsIgnoreCase(method) && !"POST".equalsIgnoreCase(method)) {
+        String path = exchange.getRequestURI().getPath();
+        String[] pathParts = path.split("/");
+        boolean itemPath = pathParts.length >= 4 && !pathParts[3].isBlank();
+        boolean supported = "GET".equalsIgnoreCase(method) && !itemPath || isBookingCollectionPost(method, itemPath) ||
+            ("PUT".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method)) && itemPath && pathParts.length == 4 ||
+            "PATCH".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "status".equals(pathParts[4]) ||
+            "POST".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "payment-link".equals(pathParts[4]);
+        if (!supported) {
             sendError(exchange, 405, "Metodo non consentito");
             return;
         }
 
         JsonNode requestJson = null;
-        if ("POST".equalsIgnoreCase(method)) {
+        if ("POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method)) {
             StringBuilder body = new StringBuilder();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(exchange.getRequestBody(), StandardCharsets.UTF_8))) {
                 String line;
@@ -63,7 +75,7 @@ public class BookingsHttpHandler implements HttpHandler {
                 List<Booking> bookings = repository.findAllBookings();
                 jsonResponse = convertBookingsToJson(bookings);
                 statusCode = 200;
-            } else if ("POST".equalsIgnoreCase(method)) {
+            } else if (isBookingCollectionPost(method, itemPath)) {
                 String rawCode = extractJsonString(requestJson, "bookingCode", "booking_code");
                 String bookingCode = (rawCode == null || rawCode.trim().isEmpty()) ? generateBookingCode() : rawCode;
 
@@ -118,7 +130,9 @@ public class BookingsHttpHandler implements HttpHandler {
                     guestEmail,
                     orarioArrivo,
                     note,
-                    null
+                    "PENDING",
+                    null,
+                    0.0
                 );
 
                 repository.saveBooking(booking, privacyAccepted);
@@ -131,6 +145,49 @@ public class BookingsHttpHandler implements HttpHandler {
 
                 jsonResponse = convertBookingToJson(created);
                 statusCode = 201;
+            } else if ("PUT".equalsIgnoreCase(method)) {
+                String code = pathParts[3];
+                Booking old = repository.findBookingByCode(code);
+                if (old == null) { sendError(exchange, 404, "Prenotazione non trovata"); return; }
+                Integer roomId = extractJsonInt(requestJson, "roomId", "room_id");
+                Double touristTax = extractJsonDouble(requestJson,"touristTax","tourist_tax");
+                Booking changes = new Booking(0, code, roomId == null ? old.roomId() : roomId, null, old.guests(),
+                    extractJsonDate(requestJson,"checkInDate","check_in_date","checkIn","checkin"),
+                    extractJsonDate(requestJson,"checkOutDate","check_out_date","checkOut","checkout"), 0,0,0,
+                    old.guestNome(),old.guestCognome(),old.guestTelefono(),old.guestEmail(),
+                    extractJsonString(requestJson,"orarioArrivo","orario_arrivo","arrivalTime","orario"),
+                    extractJsonString(requestJson,"note","notes"), extractJsonString(requestJson,"status"),null,touristTax);
+                if (!repository.updateBooking(code,changes)) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                jsonResponse=convertBookingToJson(repository.findBookingByCode(code));
+            } else if ("PATCH".equalsIgnoreCase(method)) {
+                String code=pathParts[3];
+                if (!repository.updateStatus(code,extractJsonString(requestJson,"status"))) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                jsonResponse=convertBookingToJson(repository.findBookingByCode(code));
+            } else if ("DELETE".equalsIgnoreCase(method)) {
+                if (!repository.deleteBooking(pathParts[3])) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                jsonResponse="{\"deleted\":true}";
+            } else if ("POST".equalsIgnoreCase(method) && "payment-link".equals(pathParts[4])) {
+                String code = pathParts[3];
+                Booking booking = repository.findBookingByCode(code);
+                if (booking == null) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                if ("CONFIRMED".equalsIgnoreCase(booking.status()) || "CANCELLED".equalsIgnoreCase(booking.status())) {
+                    sendError(exchange,409,"Non è possibile generare un link per una prenotazione già pagata o annullata."); return;
+                }
+                Integer requestedRoomId = extractJsonInt(requestJson, "roomId", "room_id");
+                Double requestedTouristTax = extractJsonDouble(requestJson, "touristTax", "tourist_tax");
+                if ((requestedRoomId != null && requestedRoomId != booking.roomId()) || requestedTouristTax != null) {
+                    Booking changes = new Booking(booking.bookingId(), booking.bookingCode(),
+                        resolveRoomId(requestedRoomId, booking),
+                        booking.roomValue(), booking.guests(), booking.checkInDate(), booking.checkOutDate(),
+                        booking.nights(), booking.pricePerNight(), booking.totalPrice(), booking.guestNome(),
+                        booking.guestCognome(), booking.guestTelefono(), booking.guestEmail(), booking.orarioArrivo(),
+                        booking.note(), booking.status(), booking.createdAt(), requestedTouristTax);
+                    if (!repository.updateBooking(code, changes)) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                    booking = repository.findBookingByCode(code);
+                }
+                PaymentLinkResult link = paymentLinkService.createPaymentLink(booking);
+                if (!repository.updateStatus(code,"PAYMENT_PENDING")) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                jsonResponse = "{\"paymentUrl\":" + escapeJson(link.paymentUrl()) + ",\"status\":\"PAYMENT_PENDING\",\"amount\":" + link.amount() + ",\"currency\":" + escapeJson(link.currency()) + "}";
             } else {
                 throw new ValidationException("Metodo non consentito");
             }
@@ -159,6 +216,14 @@ public class BookingsHttpHandler implements HttpHandler {
         }
     }
 
+    static boolean isBookingCollectionPost(String method, boolean itemPath) {
+        return "POST".equalsIgnoreCase(method) && !itemPath;
+    }
+
+    static int resolveRoomId(Integer requestedRoomId, Booking existingBooking) {
+        return requestedRoomId == null ? existingBooking.roomId() : requestedRoomId;
+    }
+
     private void sendError(HttpExchange exchange, int statusCode, String message) throws IOException {
         String errorResponse = "{\"error\":" + escapeJson(message) + "}";
         byte[] bytes = errorResponse.getBytes(StandardCharsets.UTF_8);
@@ -171,7 +236,7 @@ public class BookingsHttpHandler implements HttpHandler {
 
     private void addCorsHeaders(HttpExchange exchange) {
         exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
         exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
     }
 
@@ -215,6 +280,12 @@ public class BookingsHttpHandler implements HttpHandler {
         }
     }
 
+    Double extractJsonDouble(JsonNode json, String... keys) {
+        String val = extractJsonString(json, keys);
+        if (val == null || val.isBlank()) return null;
+        try { return Double.valueOf(val); } catch (NumberFormatException e) { return null; }
+    }
+
     Boolean extractJsonBoolean(JsonNode json, String... keys) {
         for (String key : keys) {
             JsonNode value = json.get(key);
@@ -252,12 +323,16 @@ public class BookingsHttpHandler implements HttpHandler {
         sb.append("\"nights\":").append(b.nights()).append(",");
         sb.append("\"pricePerNight\":").append(b.pricePerNight()).append(",");
         sb.append("\"totalPrice\":").append(b.totalPrice()).append(",");
+        double roomTotal = b.nights() * b.pricePerNight();
+        sb.append("\"roomTotal\":").append(roomTotal).append(",");
+        sb.append("\"touristTax\":").append(b.touristTax() == null ? 0 : b.touristTax()).append(",");
         sb.append("\"guestNome\":").append(escapeJson(b.guestNome())).append(",");
         sb.append("\"guestCognome\":").append(escapeJson(b.guestCognome())).append(",");
         sb.append("\"guestTelefono\":").append(escapeJson(b.guestTelefono())).append(",");
         sb.append("\"guestEmail\":").append(escapeJson(b.guestEmail())).append(",");
         sb.append("\"orarioArrivo\":").append(escapeJson(b.orarioArrivo())).append(",");
         sb.append("\"note\":").append(escapeJson(b.note())).append(",");
+        sb.append("\"status\":").append(escapeJson(b.status())).append(",");
         sb.append("\"createdAt\":").append(escapeJson(b.createdAt() != null ? b.createdAt().toString() : ""));
         sb.append("}");
         return sb.toString();
