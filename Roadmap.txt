@@ -1,0 +1,94 @@
+--------------------------------------------------------------------------------
+FASE 1 — MIGRAZIONE DATABASE & ARCHITETTURA 10 STANZE (STILE BOOKING.COM)
+--------------------------------------------------------------------------------
+2.1 Separazione tra Tipologie Commerciali (`room_types`) e Unità Fisiche (`rooms`):
+    - Sostituire l'attuale struttura a 5 camere piatte con due livelli collegati:
+      * Livello 1 — Tipologie Commerciali (`room_types`, mostrate sul sito):
+        1. Camera Piccola (1–2 ospiti) -> collegata a 1 unità fisica
+        2. Camera Standard / Modulare (1–4 ospiti) -> collegata a 8 unità fisiche
+        3. Suite / Camera Familiare (3–5 ospiti, o 1–5) -> collegata a 1 unità fisica
+      * Livello 2 — Unità Fisiche (`rooms`, gestite sul Planner Admin):
+        - Le 10 stanze fisiche reali (es. Camera 101 Piccola, Camere 102–109
+          Modulari, Camera 110 Familiare), ciascuna collegata alla propria
+          `room_type_id` e con stato operativo (attiva / fuori uso).
+2.2 Migrazione dati prenotazioni esistenti & Planner Admin:
+    - Aggiornare la tabella `bookings` affinché ogni prenotazione salvi sia la
+      `room_type_id` prenotata sia la `room_id` fisica assegnata (con
+      possibilità di lasciarla temporaneamente "Non assegnata" o assegnarla
+      automaticamente alla prima stanza fisica libera della tipologia).
+    - Aggiornare il Planner in Admin per mostrare tutte le 10 stanze fisiche,
+      consentendo il drag & drop tra stanze compatibili (es. spostamento libero
+      tra le 8 camere modulari) con controllo sovrapposizioni e capienza.
+2.3 Logica di prezzo per numero di ospiti (Occupazione):
+    - Definire per ciascuna tipologia una capienza minima/massima e le regole
+      di prezzo per numero di ospiti:
+      * Prezzo base riferito a 2 ospiti
+      * Eventuale riduzione uso singola (1 ospite)
+      * Supplemento per 3° ospite, 4° ospite e 5° ospite (per notte).
+
+--------------------------------------------------------------------------------
+FASE 2 — MOTORE TARIFFE GIORNALIERE & DYNAMIC PRICING (BACKEND + ADMIN)
+--------------------------------------------------------------------------------
+3.1 Calendario Tariffe Giornaliero (`daily_rates`):
+    - Mantenere una Tariffa Base di sicurezza per ogni tipologia (`room_types`).
+    - Introdurre la tabella `daily_rates (room_type_id, date, base_price_2pax)`
+      più eventuali regole giornaliere per supplemento ospiti extra.
+    - Impostare una finestra massima di prenotazione online (es. 6 o 12 mesi in
+      avanti) per impedire prenotazioni su date troppo lontane a listino non
+      ancora definito.
+3.2 Pannello Admin Tariffe:
+    - Modifica massiva per intervallo di date e giorni della settimana
+      (es. "Dal 1 Giugno al 31 Agosto, Ven-Sab -> 160 €") per evitare di
+      compilare 365 caselle a mano.
+    - Vista calendario mensile per ritoccare rapidamente il singolo giorno.
+3.3 Motore Suggerimenti Dynamic Pricing (Napoli):
+    - Calcolo automatico del prezzo consigliato in base a:
+      * Occupazione reale sulle 10 stanze (es. +15%/+25% quando restano 1–2
+        camere libere; -10% last minute se ci sono molte camere vuote a pochi
+        giorni).
+      * Weekend, ponti e festività italiane.
+      * Eventi locali a Napoli (partite SSC Napoli in casa, concerti, fiere
+        come Comicon, festività cittadine).
+    - Rispetto rigoroso di Prezzo Minimo e Prezzo Massimo impostati da Admin.
+    - Approvazione manuale (singola o massiva) dei suggerimenti.
+
+--------------------------------------------------------------------------------
+FASE 3 — FLUSSO PRENOTAZIONE SITO GUEST (A IMBUTO)
+--------------------------------------------------------------------------------
+4.1 Step 1 — Barra Ricerca Soggiorno (in cima alla pagina):
+    - Eliminare il menu a tendina "Seleziona Stanza".
+    - Lasciare in alto solo: Data Check-in, Data Check-out e Numero Ospiti.
+4.2 Step 2 — Griglia delle 3 Tipologie Camere (al centro):
+    - Senza date selezionate: mostrare "A partire da € XX,XX / notte"
+      (prezzo minimo reale a calendario) e pulsante "Scegli stanza" che invita
+      a selezionare prima le date in alto.
+    - Con date e numero ospiti selezionati:
+      * Interrogare il backend e verificare disponibilità fisica (quante delle
+        1 / 8 / 1 unità sono libere in tutte le notti richieste) e compatibilità
+        col numero di ospiti.
+      * Mostrare sulle tipologie disponibili il prezzo esatto per quel numero di
+        ospiti e quelle notti (prezzo medio/notte + totale soggiorno) e badge
+        urgenza reale se restano poche unità (es. "Ultima stanza disponibile!"
+        o "Solo 2 stanze rimaste").
+      * Disabilitare o nascondere le tipologie non disponibili o non adatte
+        al numero di ospiti (es. Piccola nascosta/disabilitata per 3–5 ospiti).
+      * Evidenziare la tipologia scelta al clic su "Scegli stanza" e scorrere
+        dolcemente allo Step 3.
+4.3 Step 3 — Riepilogo & Dati Ospite (in fondo):
+    - Mostrare un box riepilogativo chiaro (tipologia, check-in/out, notti,
+      numero ospiti, totale esatto calcolato dal server).
+    - Campi anagrafici (Nome, Cognome, Email, Telefono, Orario arrivo, Note,
+      Privacy) e pulsante "Conferma Prenotazione".
+
+--------------------------------------------------------------------------------
+FASE 4 — SICUREZZA, RIFINITURE & MESSA ONLINE
+--------------------------------------------------------------------------------
+5.1 Protezione Area Admin:
+    - Aggiungere autenticazione con password (login) per l'accesso all'area
+      amministrativa e alle API di gestione.
+5.2 Collaudo completo su `bb_test` e promozione su `bb_demo`:
+    - Test end-to-end: ricerca ospite -> prenotazione -> assegnazione su una
+      delle 10 stanze nel planner -> spostamento -> check-in Alloggiati ->
+      export `.txt`.
+    - Migrazione pulita delle modifiche testate su `bb_demo`.
+================================================================================

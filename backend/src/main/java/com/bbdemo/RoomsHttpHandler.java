@@ -7,6 +7,8 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.util.List;
+import java.math.BigDecimal;
+import com.fasterxml.jackson.databind.JsonNode;
 
 public class RoomsHttpHandler implements HttpHandler {
 
@@ -20,6 +22,21 @@ public class RoomsHttpHandler implements HttpHandler {
             return;
         }
 
+        String requestPath = exchange.getRequestURI().getPath();
+        if ("PUT".equalsIgnoreCase(method) && requestPath.matches("/api/rooms/[0-9]+/price")) {
+            try {
+                int id = Integer.parseInt(requestPath.split("/")[3]);
+                JsonNode body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody());
+                BigDecimal price = body.path("newPrice").decimalValue();
+                if (price.signum() < 0) throw new ValidationException("Il prezzo deve essere >= 0.");
+                try (Connection c = DatabaseConfig.getConnection();
+                     java.sql.PreparedStatement s = c.prepareStatement("UPDATE rooms SET base_price=CASE WHEN ? < current_price AND (base_price IS NULL OR base_price <= current_price) THEN current_price WHEN ? >= COALESCE(base_price,current_price) THEN NULL ELSE base_price END, current_price=?, price_per_night=? WHERE room_id=?")) {
+                    s.setBigDecimal(1, price); s.setBigDecimal(2, price); s.setBigDecimal(3, price); s.setBigDecimal(4, price); s.setInt(5, id);
+                    if (s.executeUpdate() == 0) throw new RoomNotFoundException("Camera non trovata.");
+                }
+                respond(exchange, 200, "{\"updated\":true}"); return;
+            } catch (Exception ex) { respond(exchange, ex instanceof RoomNotFoundException ? 404 : 400, "{\"error\":" + escapeJson(ex.getMessage()) + "}"); return; }
+        }
         if (!"GET".equalsIgnoreCase(method)) {
             String errorResponse = "{\"error\":" + escapeJson("Metodo non consentito") + "}";
             byte[] bytes = errorResponse.getBytes(StandardCharsets.UTF_8);
@@ -141,9 +158,13 @@ public class RoomsHttpHandler implements HttpHandler {
         }
     }
 
+    private void respond(HttpExchange exchange, int status, String payload) throws IOException {
+        byte[] bytes=payload.getBytes(StandardCharsets.UTF_8); exchange.getResponseHeaders().set("Content-Type","application/json; charset=UTF-8"); exchange.sendResponseHeaders(status,bytes.length); try(OutputStream out=exchange.getResponseBody()){out.write(bytes);}
+    }
+
     private void addCorsHeaders(HttpExchange exchange) {
         exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, OPTIONS");
+        exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, PUT, OPTIONS");
         exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
     }
 
@@ -153,7 +174,10 @@ public class RoomsHttpHandler implements HttpHandler {
         sb.append("\"roomId\":").append(r.roomId()).append(",");
         sb.append("\"roomCode\":").append(escapeJson(r.roomCode())).append(",");
         sb.append("\"roomName\":").append(escapeJson(r.roomName())).append(",");
-        sb.append("\"pricePerNight\":").append(r.pricePerNight()).append(",");
+        sb.append("\"pricePerNight\":").append(r.currentPrice()).append(",");
+        sb.append("\"currentPrice\":").append(r.currentPrice()).append(",");
+        sb.append("\"previousPrice\":").append(r.previousPrice()!=null && r.previousPrice()>r.currentPrice()?r.previousPrice():"null").append(",");
+        sb.append("\"availableUnits\":").append(r.availableUnits()).append(",\"totalUnits\":").append(r.totalUnits()).append(",");
         sb.append("\"status\":").append(escapeJson(r.status())).append(",");
         sb.append("\"category\":").append(escapeJson(r.category())).append(",");
         sb.append("\"maxOccupancy\":").append(r.maxOccupancy());

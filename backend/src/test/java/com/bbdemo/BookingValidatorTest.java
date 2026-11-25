@@ -2,6 +2,7 @@ package com.bbdemo;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,21 @@ class BookingValidatorTest {
         assertThrows(IllegalArgumentException.class, () -> BookingValidator.validateBooking(missingDates, ROOM, true));
         assertThrows(IllegalArgumentException.class, () -> BookingValidator.validateBooking(invalidName, ROOM, true));
         assertThrows(IllegalArgumentException.class, () -> BookingValidator.validateBooking(validBooking(), ROOM, false));
+    }
+
+    @Test
+    void validatesOccupancyAgainstDestinationRoomCapacity() {
+        assertDoesNotThrow(() -> BookingValidator.validateGuestCapacity(2, ROOM));
+        ValidationException tooMany = assertThrows(ValidationException.class,
+            () -> BookingValidator.validateGuestCapacity(3, ROOM));
+        assertEquals("La camera Camera può ospitare al massimo 2 ospiti, ma la prenotazione ne indica 3.", tooMany.getMessage());
+        assertThrows(ValidationException.class, () -> BookingValidator.validateGuestCapacity(0, ROOM));
+    }
+
+    @Test
+    void explicitCapacityBypassDoesNotAllowInvalidGuestCount() {
+        assertDoesNotThrow(() -> BookingValidator.validateGuestCapacity(3, ROOM, true));
+        assertThrows(ValidationException.class, () -> BookingValidator.validateGuestCapacity(0, ROOM, true));
     }
 
     private Booking validBooking() {

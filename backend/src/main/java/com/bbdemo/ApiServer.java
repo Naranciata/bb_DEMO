@@ -11,6 +11,9 @@ public class ApiServer {
         HttpServer server = HttpServer.create(new InetSocketAddress(8000), 0);
         server.createContext("/api/rooms", new RoomsHttpHandler());
         server.createContext("/api/bookings", new BookingsHttpHandler());
+        server.createContext("/api/ota", new OperationsHttpHandler(true));
+        server.createContext("/api/checkin", new OperationsHttpHandler(false));
+        server.createContext("/api/ical", new IcalHttpHandler());
         server.setExecutor(Executors.newCachedThreadPool());
         server.start();
         System.out.println("Server started on port 8000");

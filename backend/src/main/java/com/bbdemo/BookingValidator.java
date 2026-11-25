@@ -19,9 +19,8 @@ public class BookingValidator {
     private static final Pattern BOOKING_CODE_PATTERN = Pattern.compile("^BK-[0-9A-Z]{6}$");
 
     public static void validateBooking(Booking booking, Room room, boolean privacyAccepted) {
-        if (!privacyAccepted) {
-            throw new IllegalArgumentException("È necessario accettare l'informativa sulla Privacy e i Termini di Soggiorno.");
-        }
+        boolean manual = booking.source() != null && java.util.Set.of("EMAIL", "TELEFONO", "PHONE", "MANUAL").contains(booking.source().toUpperCase(java.util.Locale.ROOT));
+        if (!privacyAccepted && !manual) throw new IllegalArgumentException("È necessario accettare l'informativa sulla Privacy e i Termini di Soggiorno.");
 
         if (booking.checkInDate() == null || booking.checkOutDate() == null) {
             throw new IllegalArgumentException("Le date di check-in e check-out sono obbligatorie.");
@@ -36,30 +35,32 @@ public class BookingValidator {
             throw new IllegalArgumentException("La data di check-out deve essere successiva alla data di check-in.");
         }
 
-        if (room != null) {
-            if (booking.guests() < 1 || booking.guests() > room.maxOccupancy()) {
-                throw new IllegalArgumentException(String.format("Il numero di ospiti deve essere compreso tra 1 e %d.", room.maxOccupancy()));
-            }
-        } else {
-            if (booking.guests() < 1) {
-                throw new IllegalArgumentException("Il numero di ospiti deve essere almeno 1.");
-            }
-        }
+        validateGuestCapacity(booking.guests(), room);
 
-        validateNameField(booking.guestNome(), "Nome");
-        validateNameField(booking.guestCognome(), "Cognome");
-        validatePhoneNumber(booking.guestTelefono());
-        validateEmail(booking.guestEmail());
+        if ((booking.guestNome() == null || booking.guestNome().isBlank()) && (booking.guestCognome() == null || booking.guestCognome().isBlank())) throw new IllegalArgumentException("Inserisci almeno il nome o il cognome dell'ospite.");
+        if (booking.guestNome() != null && !booking.guestNome().isBlank()) validateNameField(booking.guestNome(), "Nome");
+        if (booking.guestCognome() != null && !booking.guestCognome().isBlank()) validateNameField(booking.guestCognome(), "Cognome");
+        if (booking.guestTelefono() != null && !booking.guestTelefono().isBlank()) validatePhoneNumber(booking.guestTelefono());
+        if (booking.guestEmail() != null && !booking.guestEmail().isBlank()) validateEmail(booking.guestEmail());
 
         if (booking.bookingCode() == null || !BOOKING_CODE_PATTERN.matcher(booking.bookingCode()).matches()) {
             throw new IllegalArgumentException("Formato codice prenotazione non valido (deve essere BK-[0-9A-Z]{6}).");
         }
 
-        if (booking.orarioArrivo() == null || booking.orarioArrivo().trim().isEmpty()) {
-            throw new IllegalArgumentException("Seleziona un orario indicativo di arrivo.");
-        }
-
         validateNotesForForbiddenWords(booking.note());
+    }
+
+    public static void validateGuestCapacity(int guests, Room room) {
+        validateGuestCapacity(guests, room, false);
+    }
+
+    public static void validateGuestCapacity(int guests, Room room, boolean allowOverCapacity) {
+        if (guests < 1) throw new ValidationException("Il numero di ospiti deve essere almeno 1.");
+        if (!allowOverCapacity && room != null && guests > room.maxOccupancy()) {
+            throw new ValidationException(String.format(java.util.Locale.ROOT,
+                "La camera %s può ospitare al massimo %d ospiti, ma la prenotazione ne indica %d.",
+                room.roomName(), room.maxOccupancy(), guests));
+        }
     }
 
     public static void validateNameField(String value, String fieldName) {

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "colibri": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Colibri Local",
+      "options": {
+        "baseURL": "http://127.0.0.1:8001/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "qwen3.6-colibri": {
+          "name": "qwen3.6-colibri"
+        }
+      }
+    }
+  },
+  "model": "colibri/qwen3.6-colibri"
+}

@@ -1,0 +1,10 @@
+com/bbdemo/BookingRepositoryTest.class
+com/bbdemo/PaymentLinkServiceTest.class
+com/bbdemo/CheckinServiceTest.class
+com/bbdemo/TouristTaxTest.class
+com/bbdemo/ExternalReservationServiceTest.class
+com/bbdemo/OperationsHttpHandlerTest.class
+com/bbdemo/BookingValidatorTest.class
+com/bbdemo/DatabaseResilienceTest.class
+com/bbdemo/AlloggiatiExportServiceTest.class
+com/bbdemo/BookingsHttpHandlerTest.class

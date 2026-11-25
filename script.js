@@ -12,10 +12,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const orarioArrivalSelect = document.getElementById('orario-arrivo');
     const noteInput = document.getElementById('note');
     const privacyCheckbox = document.getElementById('privacy');
+    const availabilityMessage = document.getElementById('availability-message');
 
     const priceCalcBox = document.getElementById('price-calculation-box');
     const calcNights = document.getElementById('calc-nights');
     const calcNightlyPrice = document.getElementById('calc-nightly-price');
+    const calcRoomTotal = document.getElementById('calc-room-total');
+    const calcTouristTax = document.getElementById('calc-tourist-tax');
     const calcTotal = document.getElementById('calc-total');
 
     const bookingSummaryBox = document.getElementById('booking-summary-box');
@@ -31,6 +34,10 @@ document.addEventListener('DOMContentLoaded', () => {
         formErrorBox.textContent = message;
         formErrorBox.style.display = 'block';
         formErrorBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function formatCurrency(amount) {
+        return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(Number(amount) || 0);
     }
 
     function hideFieldErrors() {
@@ -74,6 +81,8 @@ document.addEventListener('DOMContentLoaded', () => {
     roomsGrid.before(roomsLoadError);
     let bookRoomButtons = [];
     let roomsByCode = new Map();
+    let availabilityRequestId = 0;
+    let unavailableRoomIds = new Set();
 
     const roomPresentation = {
         deluxe: { image: 'img/1-deluxe.jpg', description: 'Spaziosa e luminosa, arredata con mobili d\'epoca e affaccio sul giardino interno.', amenities: ['Wi-Fi Gratuito', 'Aria Condizionata', 'Bagno privato con doccia idromassaggio'] },
@@ -95,7 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
             card.className = 'room-card';
             card.dataset.category = room.category;
             card.dataset.roomCode = room.roomCode;
-            card.dataset.basePrice = room.pricePerNight;
+            card.dataset.basePrice = room.currentPrice ?? room.pricePerNight;
             card.dataset.maxGuests = room.maxOccupancy;
 
             const image = document.createElement('div');
@@ -121,7 +130,9 @@ document.addEventListener('DOMContentLoaded', () => {
             footer.className = 'room-footer';
             const price = document.createElement('span');
             price.className = 'price';
-            price.append(`€ ${room.pricePerNight} `);
+            const prior = Number(room.previousPrice);
+            if (prior > Number(room.currentPrice ?? room.pricePerNight)) { const del=document.createElement('del'); del.textContent=`€ ${prior.toFixed(2)} `; price.append(del); }
+            price.append(`€ ${Number(room.currentPrice ?? room.pricePerNight).toFixed(2)} `);
             const perNight = document.createElement('small');
             perNight.textContent = '/ notte';
             price.append(perNight);
@@ -130,20 +141,92 @@ document.addEventListener('DOMContentLoaded', () => {
             link.className = 'book-room-btn';
             link.dataset.room = room.roomCode;
             link.textContent = 'Prenota questa stanza';
+            const stock=document.createElement('p'); stock.className='room-availability'; stock.textContent=`${room.availableUnits ?? 0} unità disponibili`;
             footer.append(price, link);
+            info.append(stock);
             info.append(title, description, amenities, footer);
             card.append(image, info);
             roomsGrid.append(card);
 
-            const option = new Option(`${index + 1}. ${room.roomName} (€${room.pricePerNight}/notte)`, room.roomCode);
-            option.dataset.price = room.pricePerNight;
+            const option = new Option(`${index + 1}. ${room.roomName} (€${room.currentPrice ?? room.pricePerNight}/notte)`, room.roomCode);
+            option.dataset.price = room.currentPrice ?? room.pricePerNight;
             option.dataset.maxGuests = room.maxOccupancy;
+            option.dataset.baseLabel = option.textContent;
             roomSelect.add(option);
         });
 
         bookRoomButtons = document.querySelectorAll('.book-room-btn');
         attachRoomBookingButtons();
         applyRoomFilter(document.querySelector('.filter-btn.active')?.dataset.filter || 'all');
+        refreshRoomAvailability();
+    }
+
+    function refreshRoomOptions() {
+        const selectedRoomCode = roomSelect.value;
+        const selectedRoom = roomsByCode.get(selectedRoomCode);
+        let selectionInvalid = false;
+        [...roomSelect.options].slice(1).forEach(option => {
+            const room = roomsByCode.get(option.value);
+            const overCapacity = Number(guestsSelect.value || 1) > Number(room?.maxOccupancy || option.dataset.maxGuests);
+            const unavailable = unavailableRoomIds.has(Number(room?.roomId));
+            option.disabled = overCapacity || unavailable;
+            option.textContent = `${option.dataset.baseLabel}${unavailable ? ' — Non disponibile' : overCapacity ? ' — Capienza insufficiente' : ''}`;
+            if (option.value === selectedRoomCode && (unavailable || overCapacity)) selectionInvalid = true;
+        });
+        if (selectionInvalid) {
+            roomSelect.value = '';
+            if (availabilityMessage) {
+                availabilityMessage.textContent = unavailableRoomIds.has(Number(selectedRoom?.roomId))
+                    ? 'La stanza selezionata non è disponibile nelle date scelte. Seleziona un’altra stanza.'
+                    : 'La stanza selezionata non può ospitare il numero di ospiti indicato. Seleziona un’altra stanza.';
+                availabilityMessage.style.display = 'block';
+            }
+            calculatePrice();
+        }
+    }
+
+    async function refreshRoomAvailability() {
+        const requestId = ++availabilityRequestId;
+        const checkIn = checkinInput.value;
+        const checkOut = checkoutInput.value;
+        if (!checkIn || !checkOut || checkOut <= checkIn) {
+            unavailableRoomIds = new Set();
+            refreshRoomOptions();
+            return;
+        }
+        try {
+            const [bookingsResponse, otaResponse] = await Promise.all([
+                fetch(`${API_BASE_URL}/bookings`),
+                fetch(`${API_BASE_URL}/ota`)
+            ]);
+            if (!bookingsResponse.ok) throw new Error(`Prenotazioni HTTP ${bookingsResponse.status}`);
+            if (!otaResponse.ok) throw new Error(`Disponibilità esterne HTTP ${otaResponse.status}`);
+            const [bookings, otaEntries] = await Promise.all([bookingsResponse.json(), otaResponse.json()]);
+            if (requestId !== availabilityRequestId) return;
+            const periods = [
+                ...(Array.isArray(bookings) ? bookings
+                    .filter(booking => String(booking.status || '').toUpperCase() !== 'CANCELLED')
+                    .map(booking => ({ roomId: booking.roomId ?? booking.room_id, start: booking.checkInDate ?? booking.check_in_date, end: booking.checkOutDate ?? booking.check_out_date })) : []),
+                ...(Array.isArray(otaEntries) ? otaEntries.map(entry => ({ roomId: entry.roomId ?? entry.room_id, start: entry.checkIn ?? entry.checkInDate ?? entry.check_in, end: entry.checkOut ?? entry.checkOutDate ?? entry.check_out })) : [])
+            ];
+            unavailableRoomIds = new Set(periods
+                .filter(period => period.start && period.end && period.start < checkOut && period.end > checkIn)
+                .map(period => Number(period.roomId)));
+            refreshRoomOptions();
+            if (availabilityMessage && !availabilityMessage.textContent.startsWith('La stanza selezionata')) {
+                availabilityMessage.textContent = '';
+                availabilityMessage.style.display = 'none';
+            }
+        } catch (error) {
+            if (requestId !== availabilityRequestId) return;
+            unavailableRoomIds = new Set();
+            refreshRoomOptions();
+            if (availabilityMessage) {
+                availabilityMessage.textContent = 'Disponibilità non verificabile al momento. Il server controllerà le date durante la prenotazione.';
+                availabilityMessage.style.display = 'block';
+            }
+            console.warn('Impossibile verificare la disponibilità delle camere:', error);
+        }
     }
 
     function applyRoomFilter(filterValue) {
@@ -286,6 +369,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         checkoutInput.value = nextDayStr;
                     }
                 }
+                refreshRoomAvailability();
                 updateArrivalTimeOptions();
 
                 // Scorri dolcemente alla sezione prenotazione
@@ -309,13 +393,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (nights > 0) {
                 const pricePerNight = parseFloat(selectedOption.getAttribute('data-price'));
-                const total = nights * pricePerNight;
+                const guests = Number(guestsSelect.value) || 1;
+                const roomTotal = nights * pricePerNight;
+                const touristTax = guests * nights * 4.50;
+                const total = roomTotal + touristTax;
 
                 calcNights.textContent = nights;
-                calcNightlyPrice.textContent = `€${pricePerNight}`;
-                calcTotal.textContent = `€${total}`;
+                calcNightlyPrice.textContent = formatCurrency(pricePerNight);
+                calcRoomTotal.textContent = formatCurrency(roomTotal);
+                calcTouristTax.textContent = formatCurrency(touristTax);
+                calcTotal.textContent = formatCurrency(total);
                 priceCalcBox.style.display = 'flex';
-                return { nights, pricePerNight, total };
+                return { nights, pricePerNight, roomTotal, touristTax, total };
             } else {
                 priceCalcBox.style.display = 'none';
                 return null;
@@ -328,6 +417,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Event listeners per ricalcolare in tempo reale
     roomSelect.addEventListener('change', () => {
+        if (availabilityMessage) { availabilityMessage.textContent = ''; availabilityMessage.style.display = 'none'; }
         const selectedRoom = roomsByCode.get(roomSelect.value);
         if (selectedRoom) {
             [...guestsSelect.options].forEach(option => {
@@ -343,9 +433,17 @@ document.addEventListener('DOMContentLoaded', () => {
         calculatePrice();
     });
 
+    guestsSelect.addEventListener('change', () => {
+        if (availabilityMessage) { availabilityMessage.textContent = ''; availabilityMessage.style.display = 'none'; }
+        refreshRoomOptions();
+        refreshRoomAvailability();
+        calculatePrice();
+    });
+
     loadRooms();
 
     checkinInput.addEventListener('change', () => {
+        if (availabilityMessage) { availabilityMessage.textContent = ''; availabilityMessage.style.display = 'none'; }
         const checkinVal = checkinInput.value;
         if (checkinVal < today) {
             showError("Errore: La data di check-in non può essere nel passato.");
@@ -366,9 +464,11 @@ document.addEventListener('DOMContentLoaded', () => {
         updateArrivalTimeOptions();
         validateDates();
         calculatePrice();
+        refreshRoomAvailability();
     });
 
     checkoutInput.addEventListener('change', () => {
+        if (availabilityMessage) { availabilityMessage.textContent = ''; availabilityMessage.style.display = 'none'; }
         const checkinVal = checkinInput.value;
         const checkoutVal = checkoutInput.value;
         if (checkinVal && checkoutVal && checkoutVal <= checkinVal) {
@@ -381,6 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         validateDates();
         calculatePrice();
+        refreshRoomAvailability();
     });
 
     // Invio del form
@@ -602,7 +703,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 <p><strong>Orario Arrivo:</strong> ${escapeHtml(result.orarioArrivo)}</p>
                 ${noteSummaryHtml}
                 <p><strong>Periodo:</strong> Dal ${escapeHtml(result.checkInDate)} al ${escapeHtml(result.checkOutDate)} (${escapeHtml(result.nights)} notti)</p>
-                <p><strong>Totale:</strong> <span style="color: #27ae60; font-weight: bold; font-size: 1.1rem;">€${escapeHtml(result.totalPrice)}</span></p>
+                <p><strong>Totale soggiorno:</strong> ${formatCurrency(result.roomTotal)}</p>
+                <p><strong>Tassa di soggiorno:</strong> ${formatCurrency(result.touristTax)} (${escapeHtml(result.guests)} ospiti × ${escapeHtml(result.nights)} notti × €4,50)</p>
+                <p><strong>Totale comprensivo della tassa:</strong> <span style="color: #27ae60; font-weight: bold; font-size: 1.1rem;">${formatCurrency(result.totalPrice)}</span></p>
                 <p style="margin-top: 10px; font-style: italic; color: #555;">Prenotazione confermata.</p>
             `;
             bookingSummaryBox.style.display = 'block';

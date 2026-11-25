@@ -24,6 +24,13 @@
             font-family: 'Georgia', serif;
             font-size: 1.8rem;
         }
+        .admin-header-actions { display:flex; gap:10px; flex-wrap:wrap; }
+        #manual-booking-dialog { width:min(760px,92vw); border:0; border-radius:10px; padding:24px; max-height:90vh; overflow:auto; }
+        #manual-booking-dialog::backdrop { background:#0009; }
+        #ooo-dialog { width:min(620px,92vw); border:0; border-radius:10px; padding:24px; max-height:90vh; overflow:auto; }
+        #ooo-dialog::backdrop { background:#0009; }
+        .planner-out-of-order { z-index:2; align-self:stretch; margin:5px 4px; padding:10px; display:flex; align-items:center; justify-content:center; background:repeating-linear-gradient(135deg,#512b25,#512b25 9px,#743b31 9px,#743b31 18px); color:#fff; border:2px solid #ef9a7d; border-radius:7px; font-weight:900; letter-spacing:.04em; cursor:pointer; }
+        .planner-out-of-order:focus-visible { outline:3px solid #ffd27a; outline-offset:2px; }
         .kpi-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -51,6 +58,65 @@
         }
         .kpi-card.pending { border-left-color: #d49a36; }
         .kpi-card.confirmed { border-left-color: #4b9b72; }
+        .kpi-period-controls { display:grid; grid-template-columns:minmax(210px,.8fr) minmax(300px,1.3fr) minmax(180px,.7fr); gap:14px; align-items:end; margin:0 0 16px; padding:16px 18px; background:#1b1e20; border:1px solid #303437; border-radius:8px; }
+        .kpi-period-controls label { display:flex; flex-direction:column; gap:5px; color:#aaa39a; font-size:.85rem; font-weight:600; }
+        .kpi-period-controls > label:first-child { grid-column:1; }
+        .kpi-period-controls input,.kpi-period-controls select,.planner-toolbar input,.planner-toolbar select { padding:9px; background:#121416; color:#eee9e2; border:1px solid #414548; border-radius:5px; }
+        .kpi-period-group { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+        .kpi-period-group label { flex:1 1 130px; }
+        #kpi-period-label { grid-column:3; align-self:center; text-align:right; color:#c4b8ac; font-size:.85rem; }
+        @media(max-width:760px) { .kpi-period-controls { grid-template-columns:1fr; } .kpi-period-controls > label:first-child,#kpi-period-label { grid-column:1; } #kpi-period-label { text-align:left; } }
+        .planner-wrap { overflow:auto; border:1px solid #373b3d; border-radius:8px; background:#151719; }
+        #kpi-chart { width:100%; height:260px; display:block; }
+        .kpi-chart-wrap { position:relative; }
+        .kpi-chart-tooltip { position:absolute; z-index:4; pointer-events:none; padding:9px 11px; border:1px solid #555b5e; border-radius:7px; background:#101315ed; color:#eee9e2; font-size:.78rem; line-height:1.55; box-shadow:0 5px 18px #0008; white-space:nowrap; }
+        .planner-booking { position:relative; }
+        .planner-resize-handle { position:absolute; top:0; bottom:0; z-index:2; width:10px; cursor:ew-resize; opacity:.5; }
+        .planner-resize-handle:hover,.planner-resize-handle:focus { opacity:1; background:#ffffff55; }
+        .planner-resize-handle.left { left:0; border-left:2px solid #fff; }
+        .planner-resize-handle.right { right:0; border-right:2px solid #fff; }
+        .planner-ghost { position:absolute; z-index:4; top:5px; bottom:5px; margin:0 4px; box-sizing:border-box; border:2px solid #8bd1a5; border-radius:7px; background:#8bd1a533; opacity:.72; pointer-events:none; }
+        .planner-ghost.invalid { border-color:#ff887b; background:#ff554433; }
+        .planner-booking.is-dragging { opacity:.35; }
+        .kpi-chart-tooltip[hidden] { display:none; }
+        .pricing-row { display:grid; grid-template-columns:minmax(150px,1fr) auto minmax(130px,180px) auto; gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid #ddd; }
+        .pricing-row del { color:#777; }
+        .pricing-row small { color:#39734f; font-weight:700; }
+        @media(max-width:650px) { .pricing-row { grid-template-columns:1fr 1fr; } }
+        .planner-grid { display:block; }
+        .planner-header,.planner-row { display:grid; grid-template-columns:180px repeat(var(--planner-days),minmax(136px,1fr)); }
+        .planner-header { position:sticky; top:0; z-index:3; background:#242729; }
+        .planner-row { grid-auto-rows:minmax(108px,auto); position:relative; }
+        .planner-room-head,.planner-day-head,.planner-room-name { padding:10px 8px; border-right:1px solid #373b3d; border-bottom:1px solid #373b3d; }
+        .planner-room-head,.planner-room-name { position:sticky; left:0; z-index:2; min-width:0; background:#202426; font-weight:700; }
+        .planner-room-name { grid-row:1; display:flex; align-items:center; }
+        .planner-day-head { text-align:center; color:#d9c4af; white-space:nowrap; font-size:.8rem; }
+        .planner-slot { grid-row:1; min-height:108px; border-right:1px solid #303437; border-bottom:1px solid #303437; }
+        .planner-slot.weekend,.planner-day-head.weekend { background-color:#1a1d1f; }
+        .planner-booking { z-index:1; align-self:stretch; min-width:0; margin:5px 4px; padding:8px 9px; border-radius:7px; color:#fff; cursor:grab; box-shadow:0 2px 6px #0007; font-size:.8rem; line-height:1.3; display:flex; flex-direction:column; justify-content:center; gap:5px; overflow-wrap:anywhere; white-space:normal; }
+        .planner-booking:active { cursor:grabbing; }
+        .planner-booking-head,.planner-booking-meta { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+        .planner-booking-code { font-weight:800; letter-spacing:.02em; }
+        .planner-booking-guest { font-weight:600; }
+        .planner-booking-meta { justify-content:flex-start; }
+        .planner-booking-tag { display:inline-flex; align-items:center; gap:4px; padding:2px 6px; border-radius:999px; background:#10121655; font-size:.7rem; line-height:1.3; }
+        .planner-state-indicator { width:9px; height:9px; flex:0 0 9px; border-radius:50%; background:#bfe8cb; box-shadow:0 0 0 2px #fff5; }
+        .state-pending .planner-state-indicator { background:#ffdc78; }
+        .state-payment-pending .planner-state-indicator { background:#ffdc78; border:1px dashed #36220c; }
+        .state-confirmed .planner-state-indicator { background:#9fe0b5; }
+        .planner-booking.source-direct { background:#426d8b; }
+        .planner-booking.source-booking { background:#75549a; }
+        .planner-booking.source-airbnb { background:#a74e68; }
+        .planner-booking.state-pending { outline:2px dashed #f2c35b; }
+        .planner-booking.state-payment-pending { outline:2px dotted #f2c35b; }
+        .planner-booking.state-confirmed { outline:2px solid #8bd1a5; }
+        .planner-toolbar,.planner-legend { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+        .planner-toolbar { margin:12px 0; }
+        .planner-toolbar-actions { display:flex; gap:10px; flex-wrap:wrap; margin-left:auto; }
+        .planner-toolbar .btn-action { padding:10px 16px; }
+        .planner-legend { color:#c4b8ac; font-size:.82rem; margin:10px 0 16px; }
+        .planner-key { display:inline-flex; align-items:center; gap:5px; }
+        .planner-swatch { width:14px; height:14px; border-radius:3px; }
         .booking-status { display:inline-block; padding:4px 9px; border-radius:999px; font-size:.78rem; font-weight:700; white-space:nowrap; }
         .status-pending { color:#805500; background:#fff0c7; }
         .status-confirmed { color:#17633d; background:#d9f2e3; }
@@ -66,6 +132,16 @@
         .edit-form label { display:flex; flex-direction:column; gap:5px; color:#555; font-size:.85rem; font-weight:600; }
         .edit-form input,.edit-form select,.edit-form textarea { width:100%; box-sizing:border-box; padding:9px; border:1px solid #ddd; border-radius:5px; font:inherit; }
         .edit-form .wide { grid-column:1/-1; }
+        .guest-editor-controls { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+        #guest-editor-feedback { color:#d9c4af; font-size:.85rem; }
+        .guest-editor-entry legend { padding:0 8px; }
+        .guest-remove-dialog { position:fixed; inset:0; z-index:1200; display:grid; place-items:center; padding:18px; background:#000b; }
+        .guest-remove-dialog[hidden] { display:none; }
+        .guest-remove-card { width:min(520px,100%); max-height:85vh; overflow:auto; padding:22px; color:#eee9e2; background:#202426; border:1px solid #50585a; border-radius:12px; box-shadow:0 18px 60px #0009; }
+        .guest-remove-option { display:flex; align-items:flex-start; gap:10px; padding:12px; margin:8px 0; background:#292f31; border:1px solid #454d4f; border-radius:7px; }
+        .guest-remove-option small { display:block; color:#c4b8ac; margin-top:4px; }
+        .guest-search-input { position:relative; }
+        .guest-editor-entry select:disabled,.guest-editor-entry input:disabled { opacity:.65; cursor:not-allowed; }
         .action-error { display:none; color:#9c2929; background:#fff0ef; padding:10px; border-radius:5px; margin:8px 0; }
         @media(max-width:600px) { .edit-form.active { grid-template-columns:1fr; } .edit-form .wide { grid-column:auto; } }
         .filters-section {
@@ -273,6 +349,7 @@
         .kpi-card h3,.filter-group label { color:#aaa39a; }
         .kpi-card .kpi-value { color:#f3ede7; }
         .filters-section { display:grid; grid-template-columns:minmax(260px,2fr) minmax(210px,1fr) auto; align-items:end; gap:16px; }
+        .booking-filters { grid-template-columns:minmax(220px,2fr) minmax(150px,1fr) minmax(170px,1fr) minmax(140px,.9fr) minmax(160px,1fr) auto; margin:0 0 16px; }
         .filter-group { min-width:0; }
         .filters-section .filter-group:last-child { min-width:0 !important; flex:initial !important; justify-content:flex-end; }
         .filter-group input,.filter-group select { width:100%; box-sizing:border-box; min-width:0; background:#121416; color:#eee9e2; border-color:#414548; }
@@ -327,11 +404,98 @@
         .price-breakdown .grand-total { color:#f1d1ad; font-size:1.05rem; font-weight:700; }
         .edit-form .price-note { color:#aaa39a; font-size:.76rem; font-weight:400; }
         .status-payment-pending { color:#734c08; background:#f8e3b3; }
+        .confirm-dialog-overlay { position:fixed; inset:0; z-index:5000; display:flex; align-items:center; justify-content:center; padding:20px; background:#08090bd9; box-sizing:border-box; }
+        .confirm-dialog-overlay[hidden] { display:none; }
+        .confirm-dialog { width:min(100%,500px); padding:24px; border:1px solid #45494b; border-radius:12px; background:#1b1e20; color:#eee9e2; box-shadow:0 24px 70px #000b; }
+        .confirm-dialog h2 { margin:0 0 12px; color:#f0d4b6; font:700 1.35rem 'Georgia',serif; }
+        .confirm-dialog-message { margin:0; color:#d4cec7; line-height:1.55; white-space:pre-line; overflow-wrap:anywhere; }
+        .confirm-dialog-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:9px; margin-top:22px; }
+        .confirm-dialog-actions button { min-height:40px; padding:9px 14px; }
+        .confirm-dialog-secondary { background:#735a43; }
+        .confirm-dialog-cancel { background:#44494c; }
+        .confirm-dialog-cancel:hover { background:#565c60; }
+        @media(max-width:520px) { .confirm-dialog-actions { flex-direction:column-reverse; } .confirm-dialog-actions button { width:100%; } }
         .tax-field { grid-column:1/-1; }
         .error-banner { color:#ffd6d2; background:#2a1d1d; border-color:#673b38; }
         .empty-state { color:#aaa39a; }
+        /* Tab Navigation & Sections */
+        .admin-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 25px;
+            border-bottom: 2px solid #303437;
+            padding-bottom: 12px;
+            flex-wrap: wrap;
+        }
+        .tab-btn {
+            background: #1b1e20;
+            color: #b8aba0;
+            border: 1px solid #303437;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.95rem;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+        .tab-btn:hover {
+            background: #24282b;
+            color: #eee9e2;
+        }
+        .tab-btn.active {
+            background: #a3704c;
+            color: white;
+            border-color: #a3704c;
+        }
+        .tab-pane {
+            display: none;
+        }
+        .tab-pane.active {
+            display: block;
+        }
+        .section-card {
+            background: #1b1e20;
+            padding: 25px;
+            border-radius: 8px;
+            border: 1px solid #303437;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+        .section-card h2 {
+            color: #f0e7dc;
+            font-family: 'Georgia', serif;
+            font-size: 1.4rem;
+            margin-bottom: 8px;
+        }
+        .section-desc {
+            color: #aaa39a;
+            font-size: 0.9rem;
+            margin-bottom: 15px;
+        }
+        .alloggiati-toolbar {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 15px;
+        }
+        .alloggiati-toolbar label {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            color: #c5b9ad;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .alloggiati-toolbar input {
+            background: #202426;
+            color: #eee9e2;
+            border: 1px solid #414749;
+            padding: 9px;
+            border-radius: 5px;
+        }
         @media(max-width:850px) {
             .filters-section { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+            .booking-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
             .filters-section .filter-group:last-child { grid-column:1/-1; }
             #bookings-table th:nth-child(6),#bookings-table td:nth-child(6) { display:none; }
             #bookings-table { min-width:790px; }
@@ -339,7 +503,10 @@
         @media(max-width:560px) {
             .admin-main { margin-top:20px; }
             .admin-header { align-items:flex-start; }
+            .planner-toolbar-actions { margin-left:0; width:100%; }
+            .planner-toolbar-actions .btn-action { flex:1 1 150px; }
             .filters-section { grid-template-columns:1fr; }
+            .booking-filters { grid-template-columns:1fr; }
             .filters-section .filter-group:last-child { grid-column:auto; }
             .filters-section .filter-group:last-child button { width:100%; }
             .modal-content { padding:18px; }
@@ -365,7 +532,7 @@
     <main class="admin-main">
         <div class="admin-header">
             <h1>Gestione Prenotazioni &amp; KPI</h1>
-            <button id="refresh-btn" class="btn-action" style="padding: 10px 16px;">Aggiorna Dati</button>
+            <div class="admin-header-actions"><button id="refresh-btn" class="btn-action" style="padding: 10px 16px;">Aggiorna Dati</button></div>
         </div>
 
         <!-- Loading State -->
@@ -382,68 +549,335 @@
 
         <!-- Dashboard Content -->
         <div id="dashboard-content" style="display: none;">
-            <!-- KPI Cards -->
-            <div class="kpi-grid">
-                <div class="kpi-card">
-                    <h3>Totale Prenotazioni</h3>
-                    <div id="kpi-total-bookings" class="kpi-value">0</div>
-                </div>
-                <div class="kpi-card">
-                    <h3>Notti Totali</h3>
-                    <div id="kpi-total-nights" class="kpi-value">0</div>
-                </div>
-                <div class="kpi-card">
-                    <h3>Ricavo Stimato</h3>
-                    <div id="kpi-total-revenue" class="kpi-value">€ 0.00</div>
-                </div>
-                <div class="kpi-card pending"><h3>In attesa</h3><div id="kpi-pending" class="kpi-value">0</div></div>
-                <div class="kpi-card confirmed"><h3>Confermate</h3><div id="kpi-confirmed" class="kpi-value">0</div></div>
+            <!-- Tabs Navigation -->
+            <div class="admin-tabs" role="tablist">
+                <button class="tab-btn" data-tab="kpi" role="tab">KPI &amp; Tariffe</button>
+                <button class="tab-btn active" data-tab="planner" role="tab">Prenotazioni &amp; Planner</button>
+                <button class="tab-btn" data-tab="checkin" role="tab">Check-in &amp; Documenti</button>
+                <button class="tab-btn" data-tab="ota" role="tab">Sincronizzazione OTA / iCal</button>
             </div>
 
-            <!-- Filters -->
-            <div class="filters-section">
-                <div class="filter-group">
-                    <label for="search-input">Cerca (Codice / Ospite / Email)</label>
-                    <input type="text" id="search-input" placeholder="Es. ROSSI, BBP-..., email@...">
+            <!-- Tab 1: Prenotazioni -->
+            <div id="tab-kpi" class="tab-pane" style="display:none">
+                <div class="kpi-period-controls">
+                    <label for="kpi-period-mode">Periodo KPI
+                        <select id="kpi-period-mode">
+                            <option value="range">Intervallo (Da - A)</option>
+                            <option value="month" selected>Mensile</option>
+                            <option value="year">Annuale</option>
+                        </select>
+                    </label>
+                    <div id="kpi-range-controls" class="kpi-period-group" style="display:none;">
+                        <label>Da <input type="date" id="kpi-from-date"></label>
+                        <label>A <input type="date" id="kpi-to-date"></label>
+                    </div>
+                    <div id="kpi-month-controls" class="kpi-period-group">
+                        <label for="kpi-month">Mese e anno <input type="month" id="kpi-month"></label>
+                    </div>
+                    <div id="kpi-year-controls" class="kpi-period-group" style="display:none;">
+                        <label for="kpi-year">Anno <select id="kpi-year"></select></label>
+                    </div>
+                    <span id="kpi-period-label" style="color:#c4b8ac; font-size:.85rem;"></span>
                 </div>
-                <div class="filter-group">
-                    <label for="room-filter">Filtra per Camera</label>
-                    <select id="room-filter">
-                        <option value="">Tutte le camere</option>
-                    </select>
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <h3>Totale Prenotazioni</h3>
+                        <div id="kpi-total-bookings" class="kpi-value">0</div>
+                    </div>
+                    <div class="kpi-card">
+                        <h3>Notti Totali</h3>
+                        <div id="kpi-total-nights" class="kpi-value">0</div>
+                    </div>
+                    <div class="kpi-card">
+                        <h3>Ricavo Stimato</h3>
+                        <div id="kpi-total-revenue" class="kpi-value">€ 0.00</div>
+                    </div>
+                    <div class="kpi-card pending"><h3>In attesa</h3><div id="kpi-pending" class="kpi-value">0</div></div>
+                    <div class="kpi-card confirmed"><h3>Confermate</h3><div id="kpi-confirmed" class="kpi-value">0</div></div>
+                    <div class="kpi-card"><h3>Camere disponibili (notti)</h3><div id="kpi-available-room-nights" class="kpi-value">0</div></div>
+                    <div class="kpi-card"><h3>Occupancy</h3><div id="kpi-occupancy" class="kpi-value">0%</div></div>
+                    <div class="kpi-card"><h3>ADR</h3><div id="kpi-adr" class="kpi-value">€ 0,00</div></div>
+                    <div class="kpi-card"><h3>RevPAR</h3><div id="kpi-revpar" class="kpi-value">€ 0,00</div></div>
                 </div>
-                <div class="filter-group">
-                    <label>&nbsp;</label>
-                    <button id="reset-filters" class="btn-action" style="background-color: #666;">Reset</button>
+
+                <section class="section-card"><h2>Andamento KPI</h2><div class="kpi-chart-wrap"><canvas id="kpi-chart" height="110" aria-label="Grafico Occupazione, ADR e RevPAR"></canvas><div id="kpi-chart-tooltip" class="kpi-chart-tooltip" role="status" hidden></div></div><p>Scala sinistra: occupazione (%). Scala destra: ADR e RevPAR (€). Formula: occupazione = notti vendute / notti disponibili; ADR = ricavo camere / notti vendute; RevPAR = ricavo camere / notti disponibili. Le camere fuori uso sono escluse dal denominatore.</p></section>
+                <section class="section-card"><h2>Gestione Tariffe &amp; Sconti</h2><div id="room-pricing-list"></div></section>
+            </div>
+
+            <div id="tab-planner" class="tab-pane active">
+
+                <section class="section-card booking-planner-card" style="margin-bottom:24px;">
+                    <h2>Planning camere</h2>
+                    <p class="section-desc">Trascina una prenotazione su una camera/data per spostarla. Il server verifica le sovrapposizioni prima di salvare.</p>
+                    <div class="planner-toolbar">
+                        <button id="planner-prev" type="button" class="btn-action">← Indietro</button>
+                        <label style="color:#c4b8ac;">Dal <input type="date" id="planner-start-date"></label>
+                        <label style="color:#c4b8ac;">Giorni <select id="planner-day-count"><option value="7">7</option><option value="14" selected>14</option><option value="30">30</option></select></label>
+                        <button id="planner-next" type="button" class="btn-action">Avanti →</button>
+                        <div class="planner-toolbar-actions">
+                            <button id="add-booking-btn" type="button" class="btn-action">Aggiungi prenotazione</button>
+                            <button id="quick-ooo-btn" type="button" class="btn-action">Fuori uso</button>
+                        </div>
+                    </div>
+                    <div class="planner-legend">
+                        <span class="planner-key"><i class="planner-swatch" style="background:#426d8b;"></i>Sito diretto</span>
+                        <span class="planner-key"><i class="planner-swatch" style="background:#75549a;"></i>Booking.com</span>
+                        <span class="planner-key"><i class="planner-swatch" style="background:#a74e68;"></i>Airbnb</span>
+                        <span>Bordo tratteggiato: in attesa · bordo verde: confermata</span>
+                    </div>
+                    <div id="planner-feedback" class="error-banner" role="status" aria-live="polite" style="display:none; margin-bottom:12px; padding:10px; border-radius:6px;"></div>
+                    <div id="planner-scroll" class="planner-wrap"><div id="booking-planner"></div></div>
+                </section>
+
+                <div class="filters-section booking-filters" aria-label="Filtri prenotazioni">
+                    <div class="filter-group">
+                        <label for="search-input">Cerca (codice, ospite, email o telefono)</label>
+                        <input type="text" id="search-input" placeholder="Es. Rossi, BK-..., email@...">
+                    </div>
+                    <div class="filter-group">
+                        <label for="room-filter">Camera</label>
+                        <select id="room-filter"><option value="">Tutte le camere</option></select>
+                    </div>
+                    <div class="filter-group">
+                        <label for="booking-status-filter">Stato prenotazione</label>
+                        <select id="booking-status-filter">
+                            <option value="">Tutti gli stati</option>
+                            <option value="CONFIRMED">Confermate</option>
+                            <option value="PENDING">Pending (in attesa)</option>
+                            <option value="PAYMENT_PENDING">In attesa di pagamento</option>
+                            <option value="CANCELLED">Cancellate / Annullate</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label for="booking-channel-filter">Canale</label>
+                        <select id="booking-channel-filter">
+                            <option value="">Tutti i canali</option>
+                            <option value="OTA">Solo OTA</option>
+                            <option value="EMAIL">Email</option><option value="TELEFONO">Telefono</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label for="booking-period-filter">Periodo</label>
+                        <select id="booking-period-filter">
+                            <option value="">Tutte le date</option>
+                            <option value="planner">Periodo del planner</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label>&nbsp;</label>
+                        <button id="reset-filters" class="btn-action" style="background-color:#666;">Reset</button>
+                    </div>
+                </div>
+
+                <!-- Table -->
+                <div class="table-container">
+                    <table id="bookings-table">
+                        <thead>
+                            <tr>
+                                <th data-sort="bookingCode">Codice</th>
+                                <th data-sort="roomName">Camera</th>
+                                <th data-sort="guestFullName">Ospite / Canale</th>
+                                <th data-sort="checkInDate">Check-in</th>
+                                <th data-sort="checkOutDate">Check-out</th>
+                                <th data-sort="nights">Notti</th>
+                                <th data-sort="totalPrice">Totale</th>
+                                <th>Stato</th>
+                                <th>Azioni</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bookings-tbody">
+                            <!-- Populated by admin.js -->
+                        </tbody>
+                    </table>
+                    <div id="empty-table-state" class="empty-state" style="display: none;">
+                        Nessuna prenotazione trovata con i filtri selezionati.
+                    </div>
                 </div>
             </div>
 
-            <!-- Table -->
-            <div class="table-container">
-                <table id="bookings-table">
-                    <thead>
-                        <tr>
-                            <th data-sort="bookingCode">Codice</th>
-                            <th data-sort="roomName">Camera</th>
-                            <th data-sort="guestFullName">Ospite</th>
-                            <th data-sort="checkInDate">Check-in</th>
-                            <th data-sort="checkOutDate">Check-out</th>
-                            <th data-sort="nights">Notti</th>
-                            <th data-sort="totalPrice">Totale</th>
-                            <th>Stato</th>
-                            <th>Azioni</th>
-                        </tr>
-                    </thead>
-                    <tbody id="bookings-tbody">
-                        <!-- Populated by admin.js -->
-                    </tbody>
-                </table>
-                <div id="empty-table-state" class="empty-state" style="display: none;">
-                    Nessuna prenotazione trovata con i filtri selezionati.
+            <!-- Tab 2: Check-in & Documenti -->
+            <div id="tab-checkin" class="tab-pane" style="display: none;">
+                <div id="checkin-feedback" class="error-banner" role="status" aria-live="polite" style="display:none; margin-bottom:15px; padding:12px; border-radius:6px;"></div>
+                <div class="section-card">
+                    <div class="section-header-info">
+                        <h2>Gestione Check-in &amp; Verifica Documenti</h2>
+                        <p class="section-desc">Compila i dati anagrafici richiesti per ogni ospite. I dati inseriti, inclusi quelli documentali necessari al tracciato, vengono salvati sulla prenotazione; non caricare scansioni.</p>
+                    </div>
+                    <div class="section-card" style="margin-top:18px;">
+                        <h2>Esportazione Alloggiati Web</h2>
+                        <p class="section-desc">Scarica il tracciato a lunghezza fissa degli ospiti salvati con arrivo nella data selezionata.</p>
+                        <div class="alloggiati-toolbar">
+                            <label>Data di riferimento: <input type="date" id="alloggiati-date"></label>
+                            <button id="download-alloggiati-file-btn" class="btn-action" type="button">Scarica file .txt Alloggiati Web</button>
+                        </div>
+                    </div>
+                    <div class="filters-section" style="margin-top:15px; margin-bottom:20px;">
+                        <div class="filter-group">
+                            <label for="checkin-search">Cerca per ospite, codice, comune o stato</label>
+                            <input type="search" id="checkin-search" placeholder="Cerca...">
+                        </div>
+                        <div class="filter-group">
+                            <label for="checkin-status-filter">Stato Check-in</label>
+                            <select id="checkin-status-filter">
+                                <option value="">Tutti gli stati</option>
+                                <option value="NOT_CHECKED_IN">Non effettuato</option>
+                                <option value="DOCUMENTS_VERIFIED">Documenti verificati</option>
+                                <option value="CHECKED_IN">Check-in completato</option>
+                            </select>
+                        </div>
+                        <div class="filter-group"><label for="checkin-year-filter">Anno arrivo</label><select id="checkin-year-filter"><option value="">Tutti gli anni</option></select></div>
+                        <div class="filter-group"><label for="checkin-month-filter">Mese arrivo</label><select id="checkin-month-filter"><option value="">Tutti i mesi</option></select></div>
+                        <div class="filter-group"><label for="checkin-day-filter">Giorno del mese</label><select id="checkin-day-filter"><option value="">Tutti i giorni</option></select></div>
+                        <div class="filter-group"><label for="checkin-exact-date-filter">Data precisa</label><input type="date" id="checkin-exact-date-filter"></div>
+                    </div>
+                    <div class="table-container">
+                        <table id="checkin-table">
+                            <thead>
+                                <tr>
+                                    <th>Codice</th>
+                                    <th>Ospite principale</th>
+                                    <th>Canale</th>
+                                    <th>Camera</th>
+                                    <th>Check-in</th>
+                                    <th>Ospiti (Tot)</th>
+                                    <th>Stato Documenti</th>
+                                    <th>Azioni Check-in</th>
+                                </tr>
+                            </thead>
+                            <tbody id="checkin-tbody">
+                                <!-- Populated by admin.js -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="guest-editor-panel" class="section-card" style="display:none; margin-top:20px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <div><h2 style="margin:0;">Ospiti per Alloggiati Web</h2><p id="guest-editor-caption" class="section-desc" style="margin:6px 0 0;"></p></div>
+                        <button id="guest-editor-close" class="btn-action" type="button">Chiudi</button>
+                    </div>
+                    <form id="guest-editor-form" style="margin-top:16px;">
+                        <div class="guest-editor-controls"><span id="guest-editor-feedback" role="status"></span></div>
+                        <div id="guest-editor-list"></div>
+                        <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+                            <button id="guest-editor-cancel" class="btn-action" type="button" style="background:#666;">Annulla</button>
+                            <button id="guest-editor-save" class="btn-action" type="submit">Salva ospiti</button>
+                        </div>
+                    </form>
+                </div>
+                <div id="guest-remove-dialog" class="guest-remove-dialog" role="dialog" aria-modal="true" aria-labelledby="guest-remove-title" hidden>
+                    <div class="guest-remove-card">
+                        <h3 id="guest-remove-title" style="margin-top:0;">Rimuovi una scheda ospite</h3>
+                        <p id="guest-remove-message" class="section-desc">Seleziona la scheda da rimuovere.</p>
+                        <div id="guest-remove-options"></div>
+                        <div class="modal-actions"><button id="guest-remove-cancel" class="btn-action" type="button">Annulla</button><button id="guest-remove-confirm" class="btn-action btn-danger" type="button" disabled>Rimuovi ospite</button></div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Tab 3: Sincronizzazione OTA / iCal -->
+            <div id="tab-ota" class="tab-pane" style="display: none;">
+                <div id="ota-feedback" class="error-banner" role="status" aria-live="polite" style="display:none; margin-bottom:15px; padding:12px; border-radius:6px;"></div>
+                <div class="section-card">
+                    <h2>Sincronizzazione Canali ed Esterni (OTA / iCal)</h2>
+                    <p class="section-desc">Consulta lo stato dei canali, registra URL iCal per camera e simula prenotazioni OTA. Le prenotazioni create qui vengono salvate nella dashboard e controllate contro le sovrapposizioni.</p>
+
+                    <div class="ota-status-banner" style="background:#15181a; border:1px solid #303437; padding:18px; border-radius:8px; margin:20px 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:15px;">
+                        <div>
+                            <strong style="color:#b88a61; font-size:1.05rem;">Stato Sincronizzazione: Attivo</strong>
+                            <p style="margin:4px 0 0; color:#aaa39a; font-size:0.9rem;">Ultimo aggiornamento automatico: <span id="last-sync-time">Oggi alle 14:32</span></p>
+                        </div>
+                        <button id="sync-now-btn" class="btn-action">Sincronizza Tutti i Canali Ora</button>
+                    </div>
+
+                    <h3 style="color:#f0e7dc; margin:25px 0 15px; font-size:1.1rem;">Canali collegati</h3>
+                    <div class="ical-feeds-list" style="display:flex; flex-direction:column; gap:12px; margin-bottom:25px;">
+                        <div class="ical-feed-item" style="background:#151719; border:1px solid #373b3d; padding:15px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                            <div>
+                                <strong style="color:#eee9e2;">Booking.com (Camera Deluxe &amp; Suite)</strong>
+                            </div>
+                            <span class="booking-status status-confirmed">Collegato</span>
+                        </div>
+                        <div class="ical-feed-item" style="background:#151719; border:1px solid #373b3d; padding:15px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                            <div>
+                                <strong style="color:#eee9e2;">Airbnb (Intera Struttura / Camere)</strong>
+                            </div>
+                            <span class="booking-status status-confirmed">Collegato</span>
+                        </div>
+                    </div>
+
+                    <details id="ical-feed-config" class="section-card" style="margin:15px 0;">
+                        <summary style="cursor:pointer; color:#f0e7dc; font-weight:700;">Configura URL feed iCal (.ics) per camera</summary>
+                        <p class="section-desc" style="margin-top:12px;">Gli URL vengono conservati in questo browser. Il backend attuale espone il calendario in uscita per camera; la lettura automatica dei feed esterni non è disponibile.</p>
+                        <form id="ical-feed-form" class="edit-form active" style="margin:0;">
+                            <label>Camera<select id="ical-room-select" required></select></label>
+                            <label>Canale<select id="ical-channel-select"><option value="Booking.com">Booking.com</option><option value="Airbnb">Airbnb</option><option value="Altro">Altro</option></select></label>
+                            <label class="wide">URL feed iCal<input id="ical-feed-url" type="url" placeholder="https://.../calendar.ics" required></label>
+                            <div class="wide" style="display:flex; justify-content:flex-end;"><button class="btn-action" type="submit">Salva feed</button></div>
+                        </form>
+                        <div id="ical-feed-list" style="display:grid; gap:8px; margin-top:12px;"></div>
+                    </details>
+
+                    <h3 style="color:#f0e7dc; margin:25px 0 15px; font-size:1.1rem;">Simula una prenotazione OTA nella dashboard</h3>
+                    <form id="ota-block-form" class="edit-form active" style="margin:0;">
+                        <label>Canale di Provenienza
+                            <select id="ota-channel-select">
+                                <option value="Booking.com">Booking.com</option>
+                                <option value="Airbnb">Airbnb</option>
+                            </select>
+                        </label>
+                        <label>Camera interessata
+                            <select id="ota-room-select"></select>
+                        </label>
+                        <label>Data Inizio<input type="date" id="ota-start-date" required></label>
+                        <label>Data Fine<input type="date" id="ota-end-date" required></label>
+                        <label class="wide">Nome Ospite / Riferimento Esterno<input type="text" id="ota-guest-ref" placeholder="Es. Mario Rossi (Booking #88214)" required></label>
+                        <div class="wide" style="display:flex; gap:10px; justify-content:flex-end;">
+                            <button type="submit" class="btn-action">Crea prenotazione OTA</button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
     </main>
+
+    <dialog id="manual-booking-dialog"><h2>Nuova prenotazione</h2><form id="manual-booking-form" class="edit-form active">
+        <label>Camera<select name="roomId" required><option value="0">Da assegnare</option></select></label><label>Ospiti<input name="guests" type="number" min="1" value="1" required></label>
+        <label>Check-in<input name="checkInDate" type="date" required></label><label>Check-out<input name="checkOutDate" type="date" required></label>
+        <label>Nome<input name="guestNome" required></label><label>Cognome<input name="guestCognome"></label>
+        <label>Email<input name="guestEmail" type="email"></label><label>Telefono<input name="guestTelefono" type="tel"></label>
+        <label>Orario di arrivo<input name="orarioArrivo" type="time"></label><label>Canale<select name="source"><option value="TELEFONO">Telefono</option><option value="EMAIL">Email</option><option value="DIRECT">Sito diretto</option></select></label>
+        <label class="wide">Note<textarea name="note"></textarea></label><div id="manual-booking-feedback" class="wide action-error"></div>
+        <div class="wide" style="display:flex;justify-content:flex-end;gap:10px"><button type="button" id="manual-booking-cancel" class="btn-action" style="background:#666">Annulla</button><button class="btn-action">Salva prenotazione</button></div>
+    </form></dialog>
+
+    <dialog id="ooo-dialog" aria-labelledby="ooo-dialog-title">
+        <h2 id="ooo-dialog-title">Blocca camera fuori uso</h2>
+        <form id="ooo-form" class="edit-form active">
+            <label>Camera<select id="ooo-room" required></select></label>
+            <label>Check-in<input id="ooo-start" type="date" required></label>
+            <label>Check-out<input id="ooo-end" type="date" required></label>
+            <label class="wide">Nota (opzionale)<input id="ooo-note" type="text" maxlength="140" placeholder="Es. manutenzione bagno"></label>
+            <div id="ooo-feedback" class="wide action-error" role="alert" hidden></div>
+            <div class="wide" style="display:flex;justify-content:flex-end;gap:10px">
+                <button type="button" id="ooo-cancel" class="btn-action" style="background:#666">Annulla</button>
+                <button class="btn-action" type="submit">Crea blocco</button>
+            </div>
+        </form>
+    </dialog>
+
+    <div id="confirm-dialog-overlay" class="confirm-dialog-overlay" hidden>
+        <section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+            <h2 id="confirm-dialog-title">Conferma richiesta</h2>
+            <p id="confirm-dialog-message" class="confirm-dialog-message"></p>
+            <div class="confirm-dialog-actions">
+                <button id="confirm-dialog-cancel" class="btn-action confirm-dialog-cancel" type="button">Annulla</button>
+                <button id="confirm-dialog-secondary" class="btn-action confirm-dialog-secondary" type="button" hidden></button>
+                <button id="confirm-dialog-confirm" class="btn-action" type="button">Conferma</button>
+            </div>
+        </section>
+    </div>
 
     <!-- Modal Dettaglio -->
     <div id="detail-modal" class="modal-overlay">
@@ -471,9 +905,16 @@
             <form class="edit-form" id="booking-edit-form">
                 <label>Camera<select name="roomId" id="edit-room"></select></label>
                 <label>Stato<select name="status"><option value="PENDING">In attesa</option><option value="CANCELLED">Annullata</option></select></label>
+                <label>Canale<select name="source"><option value="DIRECT">Sito diretto</option><option value="SITO">Sito</option><option value="BOOKING">Booking.com</option><option value="BOOKING.COM">Booking.com</option><option value="AIRBNB">Airbnb</option><option value="ICAL">iCal</option></select></label>
+                <label>Numero ospiti<input name="guests" type="number" min="1" max="20" step="1" required></label>
+                <label>Nome ospite<input name="guestNome" type="text" required></label>
+                <label>Cognome ospite<input name="guestCognome" type="text" required></label>
+                <label>Email<input name="guestEmail" type="email"></label>
+                <label>Telefono<input name="guestTelefono" type="tel"></label>
                 <label>Check-in<input name="checkInDate" type="date" required></label>
                 <label>Check-out<input name="checkOutDate" type="date" required></label>
-                <label class="tax-field">Tassa di soggiorno (€)<input name="touristTax" type="number" min="0" step="0.01" required><span class="price-note">Suggerimento demo: €2,00 per ospite/notte. Verifica e modifica l’importo secondo la tariffa applicabile.</span></label>
+                <label>Prezzo stanza (€ / notte)<input name="pricePerNight" type="number" min="0" step="0.01" required></label>
+                <label class="tax-field">Tassa di soggiorno (€)<input name="touristTax" type="number" min="0" step="0.01" required><span class="price-note">Il server verifica l'importo rispetto a ospiti e notti.</span></label>
                 <label class="wide">Orario arrivo<input name="orarioArrivo" type="text"></label>
                 <label class="wide">Note<textarea name="note" rows="3"></textarea></label>
                 <button class="btn-action" type="submit">Salva modifiche</button>

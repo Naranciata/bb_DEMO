@@ -155,6 +155,7 @@
                         <select id="stanza" required>
                             <option value="" disabled selected>-- Scegli la camera --</option>
                         </select>
+                        <p id="availability-message" role="status" aria-live="polite" style="display:none; color:#f0a0a0; font-size:.9rem; margin:6px 0 0;"></p>
                     </div>
 
                     <div class="form-group">
@@ -229,7 +230,9 @@
                 <div id="price-calculation-box" class="price-calc-box" style="display: none;">
                     <p>Notti: <span id="calc-nights">0</span></p>
                     <p>Prezzo a notte: <span id="calc-nightly-price">€0</span></p>
-                    <h3>Totale Stimato: <span id="calc-total">€0</span></h3>
+                    <p>Totale soggiorno: <span id="calc-room-total">€0</span></p>
+                    <p>Tassa di soggiorno: <span id="calc-tourist-tax">€0</span> <small>(€4,50 a persona per notte)</small></p>
+                    <h3>Totale comprensivo della tassa: <span id="calc-total">€0</span></h3>
                 </div>
 
                 <!-- Box Messaggio Errore -->

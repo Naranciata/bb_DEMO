@@ -99,6 +99,40 @@ class BookingsHttpHandlerTest {
     }
 
     @Test
+    void capacityBypassMustBeExplicitlyEnabledInUpdatePayload() {
+        JsonNode normal = BookingsHttpHandler.parseRequestJson("{\"roomId\":2}");
+        JsonNode bypass = BookingsHttpHandler.parseRequestJson("{\"roomId\":2,\"allowOverCapacity\":true}");
+        JsonNode snakeCase = BookingsHttpHandler.parseRequestJson("{\"allow_over_capacity\":true}");
+        assertFalse(Boolean.TRUE.equals(handler.extractJsonBoolean(normal, "allowOverCapacity", "allow_over_capacity")));
+        assertTrue(Boolean.TRUE.equals(handler.extractJsonBoolean(bypass, "allowOverCapacity", "allow_over_capacity")));
+        assertTrue(Boolean.TRUE.equals(handler.extractJsonBoolean(snakeCase, "allowOverCapacity", "allow_over_capacity")));
+    }
+
+    @Test
+    void adminUpdatePayloadCarriesEditableBookingFieldsAndOverrideFlag() {
+        JsonNode update = BookingsHttpHandler.parseRequestJson("{\"roomId\":4,\"guests\":3,\"guestNome\":\"Ada\",\"guestCognome\":\"Lovelace\",\"guestEmail\":\"ada@example.test\",\"guestTelefono\":\"+39123456789\",\"source\":\"AIRBNB\",\"pricePerNight\":123.45,\"touristTax\":20.25,\"allowAdminOverride\":true}");
+        assertEquals(4, handler.extractJsonInt(update, "roomId"));
+        assertEquals(3, handler.extractJsonInt(update, "guests"));
+        assertEquals("Ada", handler.extractJsonString(update, "guestNome"));
+        assertEquals("Lovelace", handler.extractJsonString(update, "guestCognome"));
+        assertEquals("ada@example.test", handler.extractJsonString(update, "guestEmail"));
+        assertEquals("+39123456789", handler.extractJsonString(update, "guestTelefono"));
+        assertEquals("AIRBNB", handler.extractJsonString(update, "source"));
+        assertEquals(123.45, handler.extractJsonDouble(update, "pricePerNight"));
+        assertEquals(20.25, handler.extractJsonDouble(update, "touristTax"));
+        assertTrue(Boolean.TRUE.equals(handler.extractJsonBoolean(update, "allowAdminOverride")));
+    }
+
+    @Test
+    void updateCanExplicitlyUnassignButMissingRoomKeepsCurrentAssignment() {
+        JsonNode unassigned = BookingsHttpHandler.parseRequestJson("{\"roomId\":null}");
+        JsonNode unchanged = BookingsHttpHandler.parseRequestJson("{\"checkInDate\":\"2030-06-01\"}");
+        assertEquals(0, BookingsHttpHandler.requestedRoomId(unassigned, 7));
+        assertEquals(7, BookingsHttpHandler.requestedRoomId(unchanged, 7));
+        assertEquals(3, BookingsHttpHandler.requestedRoomId(BookingsHttpHandler.parseRequestJson("{\"room_id\":3}"), 7));
+    }
+
+    @Test
     void paymentLinkPostIsNotRoutedAsBookingCreationAndKeepsExistingRoomWhenOmitted() {
         Booking existing = new Booking(1, "BK-ABC123", 7, "Camera", 2,
             LocalDate.of(2030, 5, 1), LocalDate.of(2030, 5, 3), 2, 100, 204,
@@ -109,5 +143,12 @@ class BookingsHttpHandlerTest {
         assertFalse(BookingsHttpHandler.isBookingCollectionPost("POST", true));
         assertEquals(7, BookingsHttpHandler.resolveRoomId(null, existing));
         assertEquals(12, BookingsHttpHandler.resolveRoomId(12, existing));
+    }
+
+    @Test
+    void routesArchiveAndPermanentDeletionSeparately() {
+        assertTrue(BookingsHttpHandler.isSupportedBookingRequest("DELETE", true, new String[]{"", "api", "bookings", "BK-ABC123"}));
+        assertTrue(BookingsHttpHandler.isSupportedBookingRequest("DELETE", true, new String[]{"", "api", "bookings", "BK-ABC123", "permanent"}));
+        assertFalse(BookingsHttpHandler.isSupportedBookingRequest("DELETE", true, new String[]{"", "api", "bookings", "BK-ABC123", "unknown"}));
     }
 }

@@ -38,10 +38,7 @@ public class BookingsHttpHandler implements HttpHandler {
         String path = exchange.getRequestURI().getPath();
         String[] pathParts = path.split("/");
         boolean itemPath = pathParts.length >= 4 && !pathParts[3].isBlank();
-        boolean supported = "GET".equalsIgnoreCase(method) && !itemPath || isBookingCollectionPost(method, itemPath) ||
-            ("PUT".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method)) && itemPath && pathParts.length == 4 ||
-            "PATCH".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "status".equals(pathParts[4]) ||
-            "POST".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "payment-link".equals(pathParts[4]);
+        boolean supported = isSupportedBookingRequest(method, itemPath, pathParts);
         if (!supported) {
             sendError(exchange, 405, "Metodo non consentito");
             return;
@@ -72,17 +69,32 @@ public class BookingsHttpHandler implements HttpHandler {
             int statusCode = 200;
 
             if ("GET".equalsIgnoreCase(method)) {
-                List<Booking> bookings = repository.findAllBookings();
-                jsonResponse = convertBookingsToJson(bookings);
+                if (itemPath && pathParts.length == 5 && "guests".equals(pathParts[4])) {
+                    if (repository.findBookingByCode(pathParts[3]) == null) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                    jsonResponse = JSON_MAPPER.writeValueAsString(guestPayload(repository.findBookingGuests(pathParts[3])));
+                } else {
+                    List<Booking> bookings = repository.findAllBookings();
+                    jsonResponse = convertBookingsToJson(bookings);
+                }
                 statusCode = 200;
+            } else if ("PUT".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "guests".equals(pathParts[4])) {
+                JsonNode guestNodes = requestJson.get("guests");
+                if (guestNodes == null || !guestNodes.isArray()) throw new ValidationException("Il campo guests deve essere un array.");
+                List<BookingGuest> guests = new java.util.ArrayList<>();
+                for (JsonNode n : guestNodes) {
+                    guests.add(new BookingGuest(0,0,field(n,"tipoAlloggiato","tipo_alloggiato"),field(n,"cognome"),field(n,"nome"),field(n,"sesso"),
+                        guestDate(n,"dataNascita","data_nascita"),field(n,"comuneNascita","comune_nascita"),field(n,"provinciaNascita","provincia_nascita"),
+                        field(n,"statoNascita","stato_nascita"),field(n,"cittadinanza"),field(n,"tipoDocumento","tipo_documento"),
+                        field(n,"numeroDocumento","numero_documento"),field(n,"luogoRilascioDocumento","luogo_rilascio_documento")));
+                }
+                if (!repository.replaceBookingGuests(pathParts[3], guests)) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                jsonResponse = JSON_MAPPER.writeValueAsString(guestPayload(repository.findBookingGuests(pathParts[3])));
             } else if (isBookingCollectionPost(method, itemPath)) {
                 String rawCode = extractJsonString(requestJson, "bookingCode", "booking_code");
                 String bookingCode = (rawCode == null || rawCode.trim().isEmpty()) ? generateBookingCode() : rawCode;
 
                 Integer roomId = extractJsonInt(requestJson, "roomId", "room_id");
-                if (roomId == null) {
-                    throw new ValidationException("L'ID della camera (roomId) è obbligatorio.");
-                }
+                if (roomId == null || roomId < 1) roomId = 0;
 
                 Integer guests = extractJsonInt(requestJson, "guests");
                 if (guests == null) {
@@ -132,7 +144,9 @@ public class BookingsHttpHandler implements HttpHandler {
                     note,
                     "PENDING",
                     null,
-                    0.0
+                    0.0,
+                    extractJsonString(requestJson, "source", "channel") == null ? "DIRECT" : extractJsonString(requestJson, "source", "channel"),
+                    "NOT_CHECKED_IN"
                 );
 
                 repository.saveBooking(booking, privacyAccepted);
@@ -149,23 +163,33 @@ public class BookingsHttpHandler implements HttpHandler {
                 String code = pathParts[3];
                 Booking old = repository.findBookingByCode(code);
                 if (old == null) { sendError(exchange, 404, "Prenotazione non trovata"); return; }
-                Integer roomId = extractJsonInt(requestJson, "roomId", "room_id");
+                int roomId = requestedRoomId(requestJson, old.roomId());
                 Double touristTax = extractJsonDouble(requestJson,"touristTax","tourist_tax");
-                Booking changes = new Booking(0, code, roomId == null ? old.roomId() : roomId, null, old.guests(),
+                Integer guests = extractJsonInt(requestJson, "guests");
+                Double pricePerNight = extractJsonDouble(requestJson, "pricePerNight", "price_per_night");
+                Booking changes = new Booking(0, code, roomId, null, guests == null ? old.guests() : guests,
                     extractJsonDate(requestJson,"checkInDate","check_in_date","checkIn","checkin"),
-                    extractJsonDate(requestJson,"checkOutDate","check_out_date","checkOut","checkout"), 0,0,0,
-                    old.guestNome(),old.guestCognome(),old.guestTelefono(),old.guestEmail(),
+                    extractJsonDate(requestJson,"checkOutDate","check_out_date","checkOut","checkout"), 0,pricePerNight == null ? old.pricePerNight() : pricePerNight,0,
+                    extractJsonString(requestJson,"guestNome","guest_nome"),extractJsonString(requestJson,"guestCognome","guest_cognome"),
+                    extractJsonString(requestJson,"guestTelefono","guest_telefono"),extractJsonString(requestJson,"guestEmail","guest_email"),
                     extractJsonString(requestJson,"orarioArrivo","orario_arrivo","arrivalTime","orario"),
-                    extractJsonString(requestJson,"note","notes"), extractJsonString(requestJson,"status"),null,touristTax);
-                if (!repository.updateBooking(code,changes)) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                    extractJsonString(requestJson,"note","notes"), extractJsonString(requestJson,"status"),null,touristTax,
+                    extractJsonString(requestJson,"source","channel"),old.checkinStatus());
+                boolean allowAdminOverride = Boolean.TRUE.equals(extractJsonBoolean(requestJson, "allowAdminOverride", "allow_admin_override", "allowOverCapacity", "allow_over_capacity"));
+                boolean allowPriceOverride = Boolean.TRUE.equals(extractJsonBoolean(requestJson, "allowPriceOverride", "allow_price_override"));
+                boolean allowIncompleteGuest = Boolean.TRUE.equals(extractJsonBoolean(requestJson, "allowIncompleteGuest", "allow_incomplete_guest"));
+                if (!repository.updateBooking(code,changes,allowAdminOverride,allowPriceOverride,allowIncompleteGuest)) { sendError(exchange,404,"Prenotazione non trovata"); return; }
                 jsonResponse=convertBookingToJson(repository.findBookingByCode(code));
             } else if ("PATCH".equalsIgnoreCase(method)) {
                 String code=pathParts[3];
                 if (!repository.updateStatus(code,extractJsonString(requestJson,"status"))) { sendError(exchange,404,"Prenotazione non trovata"); return; }
                 jsonResponse=convertBookingToJson(repository.findBookingByCode(code));
-            } else if ("DELETE".equalsIgnoreCase(method)) {
+            } else if ("DELETE".equalsIgnoreCase(method) && pathParts.length == 5 && "permanent".equals(pathParts[4])) {
                 if (!repository.deleteBooking(pathParts[3])) { sendError(exchange,404,"Prenotazione non trovata"); return; }
                 jsonResponse="{\"deleted\":true}";
+            } else if ("DELETE".equalsIgnoreCase(method)) {
+                if (!repository.updateStatus(pathParts[3], "CANCELLED")) { sendError(exchange,404,"Prenotazione non trovata"); return; }
+                jsonResponse=convertBookingToJson(repository.findBookingByCode(pathParts[3]));
             } else if ("POST".equalsIgnoreCase(method) && "payment-link".equals(pathParts[4])) {
                 String code = pathParts[3];
                 Booking booking = repository.findBookingByCode(code);
@@ -181,7 +205,8 @@ public class BookingsHttpHandler implements HttpHandler {
                         booking.roomValue(), booking.guests(), booking.checkInDate(), booking.checkOutDate(),
                         booking.nights(), booking.pricePerNight(), booking.totalPrice(), booking.guestNome(),
                         booking.guestCognome(), booking.guestTelefono(), booking.guestEmail(), booking.orarioArrivo(),
-                        booking.note(), booking.status(), booking.createdAt(), requestedTouristTax);
+                        booking.note(), booking.status(), booking.createdAt(), requestedTouristTax,
+                        booking.source(), booking.checkinStatus());
                     if (!repository.updateBooking(code, changes)) { sendError(exchange,404,"Prenotazione non trovata"); return; }
                     booking = repository.findBookingByCode(code);
                 }
@@ -220,8 +245,29 @@ public class BookingsHttpHandler implements HttpHandler {
         return "POST".equalsIgnoreCase(method) && !itemPath;
     }
 
+    static boolean isSupportedBookingRequest(String method, boolean itemPath, String[] pathParts) {
+        return "GET".equalsIgnoreCase(method) && (!itemPath || pathParts.length == 5 && "guests".equals(pathParts[4])) ||
+            isBookingCollectionPost(method, itemPath) ||
+            ("PUT".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method)) && itemPath && pathParts.length == 4 ||
+            "DELETE".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "permanent".equals(pathParts[4]) ||
+            "PUT".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "guests".equals(pathParts[4]) ||
+            "PATCH".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "status".equals(pathParts[4]) ||
+            "POST".equalsIgnoreCase(method) && itemPath && pathParts.length == 5 && "payment-link".equals(pathParts[4]);
+    }
+
     static int resolveRoomId(Integer requestedRoomId, Booking existingBooking) {
         return requestedRoomId == null ? existingBooking.roomId() : requestedRoomId;
+    }
+
+    static int requestedRoomId(JsonNode json, int existingRoomId) {
+        JsonNode room = json.get("roomId");
+        if (room == null) room = json.get("room_id");
+        if (room == null) return existingRoomId;
+        if (room.isNull()) return 0;
+        if (!room.isIntegralNumber() || !room.canConvertToInt()) throw new ValidationException("ID camera non valido.");
+        int parsed = room.intValue();
+        if (parsed < 0) throw new ValidationException("ID camera non valido.");
+        return parsed;
     }
 
     private void sendError(HttpExchange exchange, int statusCode, String message) throws IOException {
@@ -315,7 +361,7 @@ public class BookingsHttpHandler implements HttpHandler {
         sb.append("{");
         sb.append("\"bookingId\":").append(b.bookingId()).append(",");
         sb.append("\"bookingCode\":").append(escapeJson(b.bookingCode())).append(",");
-        sb.append("\"roomId\":").append(b.roomId()).append(",");
+        sb.append("\"roomId\":").append(b.roomId() > 0 ? b.roomId() : "null").append(",");
         sb.append("\"roomValue\":").append(escapeJson(b.roomValue())).append(",");
         sb.append("\"guests\":").append(b.guests()).append(",");
         sb.append("\"checkInDate\":").append(escapeJson(b.checkInDate() != null ? b.checkInDate().toString() : "")).append(",");
@@ -334,6 +380,8 @@ public class BookingsHttpHandler implements HttpHandler {
         sb.append("\"note\":").append(escapeJson(b.note())).append(",");
         sb.append("\"status\":").append(escapeJson(b.status())).append(",");
         sb.append("\"createdAt\":").append(escapeJson(b.createdAt() != null ? b.createdAt().toString() : ""));
+        sb.append(",\"source\":").append(escapeJson(b.source()));
+        sb.append(",\"checkinStatus\":").append(escapeJson(b.checkinStatus()));
         sb.append("}");
         return sb.toString();
     }
@@ -347,6 +395,25 @@ public class BookingsHttpHandler implements HttpHandler {
         }
         sb.append("]");
         return sb.toString();
+    }
+
+    private static String field(JsonNode node,String... names) {
+        for(String name:names) if(node.hasNonNull(name)) return node.get(name).asText();
+        return "";
+    }
+    private static LocalDate guestDate(JsonNode node,String... names) {
+        String value=field(node,names); if(value.isBlank()) return null;
+        try { return LocalDate.parse(value); } catch(Exception e) { throw new ValidationException("dataNascita deve essere YYYY-MM-DD."); }
+    }
+    private static List<java.util.Map<String,Object>> guestPayload(List<BookingGuest> guests) {
+        return guests.stream().map(g -> {
+            java.util.Map<String,Object> m=new java.util.LinkedHashMap<>();
+            m.put("guestId",g.guestId()); m.put("bookingId",g.bookingId()); m.put("tipoAlloggiato",g.tipoAlloggiato());
+            m.put("cognome",g.cognome()); m.put("nome",g.nome()); m.put("sesso",g.sesso());
+            m.put("dataNascita",g.dataNascita()==null?null:g.dataNascita().toString()); m.put("comuneNascita",g.comuneNascita());
+            m.put("provinciaNascita",g.provinciaNascita()); m.put("statoNascita",g.statoNascita()); m.put("cittadinanza",g.cittadinanza());
+            m.put("tipoDocumento",g.tipoDocumento()); m.put("numeroDocumento",g.numeroDocumento()); m.put("luogoRilascioDocumento",g.luogoRilascioDocumento()); return m;
+        }).toList();
     }
 
     private String escapeJson(String str) {
