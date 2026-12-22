@@ -1,3 +1,15 @@
 backend/out/
 backend/lib/*.jar
 *.class
+
+# Credenziali e segreti locali
+Password DBserver
+*.env
+*.env.local
+
+# Build Java / Maven
+backend/target/
+
+# Editor / OS
+.vscode/
+.DS_Store

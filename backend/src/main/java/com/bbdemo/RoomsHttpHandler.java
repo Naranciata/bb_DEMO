@@ -6,9 +6,14 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.List;
 import java.math.BigDecimal;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 
 public class RoomsHttpHandler implements HttpHandler {
 
@@ -37,6 +42,75 @@ public class RoomsHttpHandler implements HttpHandler {
                 respond(exchange, 200, "{\"updated\":true}"); return;
             } catch (Exception ex) { respond(exchange, ex instanceof RoomNotFoundException ? 404 : 400, "{\"error\":" + escapeJson(ex.getMessage()) + "}"); return; }
         }
+
+        // GET /api/rooms/{id}/rate?date=YYYY-MM-DD  oppure  GET /api/rooms/{code}/rate?date=YYYY-MM-DD
+        if ("GET".equalsIgnoreCase(method) && requestPath.matches("/api/rooms/.+/rate")) {
+            try {
+                String[] parts = requestPath.split("/");
+                // /api/rooms/{id}/rate  -> parts[3] = id/code
+                String roomIdentifier = parts[3];
+                String query = exchange.getRequestURI().getQuery();
+                String dateParam = null;
+                if (query != null) {
+                    for (String param : query.split("&")) {
+                        String[] pair = param.split("=");
+                        if (pair.length == 2 && "date".equals(pair[0])) {
+                            dateParam = java.net.URLDecoder.decode(pair[1], StandardCharsets.UTF_8.name());
+                        }
+                    }
+                }
+                if (dateParam == null || dateParam.isBlank()) {
+                    throw new ValidationException("Il parametro 'date' (formato YYYY-MM-DD) è obbligatorio.");
+                }
+                LocalDate date;
+                try {
+                    date = LocalDate.parse(dateParam, DateTimeFormatter.ISO_LOCAL_DATE);
+                } catch (DateTimeParseException e) {
+                    throw new ValidationException("Formato data non valido. Usare YYYY-MM-DD.");
+                }
+
+                try (Connection c = DatabaseConfig.getConnection()) {
+                    // 1. Try daily_rates
+                    BigDecimal dailyPrice = null;
+                    try (PreparedStatement pr = c.prepareStatement("SELECT price FROM daily_rates WHERE room_id=(SELECT room_id FROM rooms WHERE room_id=? OR room_code=?) AND rate_date=?")) {
+                        pr.setInt(1, parseIdSafe(roomIdentifier));
+                        pr.setString(2, roomIdentifier);
+                        pr.setDate(3, java.sql.Date.valueOf(date));
+                        try (ResultSet rs = pr.executeQuery()) {
+                            if (rs.next()) {
+                                dailyPrice = rs.getBigDecimal("price");
+                            }
+                        }
+                    }
+                    // 2. Fallback: current_price from rooms
+                    BigDecimal fallbackPrice;
+                    try (PreparedStatement fr = c.prepareStatement("SELECT current_price FROM rooms WHERE room_id=? OR room_code=?")) {
+                        fr.setInt(1, parseIdSafe(roomIdentifier));
+                        fr.setString(2, roomIdentifier);
+                        try (ResultSet rs = fr.executeQuery()) {
+                            if (!rs.next()) throw new RoomNotFoundException("Camera non trovata con identificatore: " + escapeJson(roomIdentifier));
+                            fallbackPrice = rs.getBigDecimal("current_price");
+                        }
+                    }
+                    if (dailyPrice != null) {
+                        String json = "{\"roomId\":" + parseIdSafe(roomIdentifier) + ",\"roomCode\":" + escapeJson(roomIdentifier) + ",\"date\":\"" + dateParam + "\",\"price\":" + dailyPrice + ",\"source\":\"daily_rate\"}";
+                        respond(exchange, 200, json);
+                    } else {
+                        String json = "{\"roomId\":" + parseIdSafe(roomIdentifier) + ",\"roomCode\":" + escapeJson(roomIdentifier) + ",\"date\":\"" + dateParam + "\",\"price\":" + fallbackPrice + ",\"source\":\"base_price\"}";
+                        respond(exchange, 200, json);
+                    }
+                    return;
+                }
+            } catch (ValidationException | RoomNotFoundException e) {
+                respond(exchange, e instanceof RoomNotFoundException ? 404 : 400, "{\"error\":" + escapeJson(e.getMessage()) + "}");
+                return;
+            } catch (Exception e) {
+                e.printStackTrace();
+                respond(exchange, 500, "{\"error\":\"Errore interno del server\"}");
+                return;
+            }
+        }
+
         if (!"GET".equalsIgnoreCase(method)) {
             String errorResponse = "{\"error\":" + escapeJson("Metodo non consentito") + "}";
             byte[] bytes = errorResponse.getBytes(StandardCharsets.UTF_8);
@@ -203,5 +277,17 @@ public class RoomsHttpHandler implements HttpHandler {
                          .replace("\n", "\\n")
                          .replace("\r", "\\r")
                          .replace("\t", "\\t") + "\"";
+    }
+
+    /**
+     * Tenta di parsare l'identificatore come intero (room_id).
+     * Se non è un numero puro, restituisce -1 per indicare che è un room_code (stringa).
+     */
+    private int parseIdSafe(String identifier) {
+        try {
+            return Integer.parseInt(identifier);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 }

@@ -206,14 +206,19 @@ public class BookingRepository {
             String note = details == null ? null : details.note();
             double tax = details == null || details.touristTax() == null ? 0 : details.touristTax();
             validateTouristTax(tax);
-            double total = details != null && details.totalPrice() != null
-                ? details.totalPrice() : nights * room.pricePerNight() + tax;
+            BigDecimal stayTotal;
+            if (details != null && details.totalPrice() != null) {
+                stayTotal = BigDecimal.valueOf(details.totalPrice());
+            } else {
+                stayTotal = calculateStayTotal(roomId, checkIn, checkOut, BigDecimal.valueOf(room.pricePerNight()));
+            }
+            double total = stayTotal.doubleValue() + tax;
             if (!Double.isFinite(total) || total < 0) throw new ValidationException("Importo prenotazione non valido.");
             String bookingSql = "INSERT INTO bookings (booking_code, room_id, room_value, guests, check_in_date, check_out_date, nights, price_per_night, total_price, tourist_tax, guest_nome, guest_cognome, guest_telefono, guest_email, orario_arrivo, note, status, source, checkin_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, 'NOT_CHECKED_IN')";
             try (PreparedStatement booking = connection.prepareStatement(bookingSql)) {
                 booking.setString(1, bookingCode); booking.setInt(2, roomId); booking.setString(3, room.roomCode());
                 booking.setInt(4, guests); booking.setDate(5, Date.valueOf(checkIn)); booking.setDate(6, Date.valueOf(checkOut));
-                booking.setInt(7, nights); booking.setDouble(8, room.pricePerNight()); booking.setDouble(9, total);
+                booking.setInt(7, nights); booking.setDouble(8, total - tax > 0 && nights > 0 ? (total - tax) / nights : room.pricePerNight()); booking.setDouble(9, total);
                 booking.setDouble(10, tax); booking.setString(11, firstName); booking.setString(12, lastName);
                 booking.setString(13, phone); booking.setString(14, email); booking.setString(15, arrival);
                 booking.setString(16, note); booking.setString(17, source); booking.executeUpdate();
@@ -354,13 +359,22 @@ public class BookingRepository {
         if (nights <= 0) {
             throw new ValidationException("La data di check-out deve essere successiva alla data di check-in.");
         }
-        double pricePerNight = room == null ? 0 : room.pricePerNight();
+        BigDecimal stayTotal;
+        double pricePerNight;
+        if (room != null && room.roomId() > 0) {
+            stayTotal = calculateStayTotal(room.roomId(), booking.checkInDate(), booking.checkOutDate(),
+                BigDecimal.valueOf(room.pricePerNight()));
+            pricePerNight = nights > 0 ? stayTotal.divide(BigDecimal.valueOf(nights), 2, java.math.RoundingMode.HALF_UP).doubleValue() : 0;
+        } else {
+            stayTotal = BigDecimal.ZERO;
+            pricePerNight = 0;
+        }
         String source = booking.source() != null && !booking.source().isBlank() ? booking.source() : "DIRECT";
         double touristTax = isDirectSource(source)
             ? calculateDirectTouristTax(booking.guests(), nights)
             : booking.touristTax() == null ? 0 : booking.touristTax();
         validateTouristTax(touristTax);
-        double totalPrice = nights * pricePerNight + touristTax;
+        double totalPrice = stayTotal.doubleValue() + touristTax;
 
         boolean originalAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
@@ -462,17 +476,27 @@ public class BookingRepository {
         if (source == null || source.isEmpty()) source = "DIRECT";
         if (!java.util.Set.of("DIRECT", "SITO", "BOOKING", "BOOKING.COM", "AIRBNB", "ICAL", "EMAIL", "TELEFONO", "PHONE", "MANUAL").contains(source.toUpperCase(java.util.Locale.ROOT)))
             throw new ValidationException("Canale prenotazione non riconosciuto: " + source);
-        double nights = ChronoUnit.DAYS.between(in, out);
+        long nights = ChronoUnit.DAYS.between(in, out);
         double requestedPrice = changes.pricePerNight();
         if (!Double.isFinite(requestedPrice) || requestedPrice < 0 || (requestedPrice == 0 && assignedRoom && !allowPriceOverride))
             throw new ValidationException("Il prezzo stanza deve essere un importo valido e maggiore di zero, salvo mantenimento del prezzo attuale; i valori negativi non sono consentiti.");
-        // A date-only planner edit must be allowed to retain the booking's stored
-        // rate, even when that rate differs from the room's current configured rate.
+        // Calculate expected total from daily_rates (source of truth)
+        BigDecimal expectedStayTotal;
+        if (assignedRoom && room != null && room.roomId() > 0) {
+            expectedStayTotal = calculateStayTotal(roomId, in, out, BigDecimal.valueOf(room.pricePerNight()));
+        } else {
+            expectedStayTotal = BigDecimal.valueOf(requestedPrice * nights);
+        }
+        // Allow planner date-only edits (requestedPrice == 0) or prices matching daily rates
         boolean retainingExistingPrice = Math.abs(requestedPrice - existing.pricePerNight()) <= 0.005;
         if (assignedRoom && !allowAdminOverride && !allowPriceOverride && !retainingExistingPrice
-                && Math.abs(requestedPrice - room.pricePerNight()) > 0.005)
+                && requestedPrice > 0 && Math.abs(requestedPrice * nights - expectedStayTotal.doubleValue()) > 0.01)
             throw new ValidationException(String.format(java.util.Locale.ROOT,
-                "Il prezzo stanza indicato (€%.2f/notte) differisce dal prezzo configurato (€%.2f/notte).", requestedPrice, room.pricePerNight()));
+                "Il prezzo totale indicato (€%.2f) differisce dal totale basato sulle tariffe giornaliere (€%.2f).",
+                requestedPrice * nights, expectedStayTotal.doubleValue()));
+        // Derive price_per_night from daily rates when no explicit override
+        double effectivePricePerNight = requestedPrice > 0 ? requestedPrice
+            : expectedStayTotal.divide(BigDecimal.valueOf(nights), 2, java.math.RoundingMode.HALF_UP).doubleValue();
         double expectedTax = isDirectSource(source) ? calculateDirectTouristTax(guests, (long) nights) : 0;
         double touristTax = isDirectSource(source)
             ? changes.touristTax() != null ? changes.touristTax() : expectedTax
@@ -496,13 +520,24 @@ public class BookingRepository {
             String sql = "UPDATE bookings SET room_id=?, room_value=?, guests=?, check_in_date=?, check_out_date=?, nights=?, price_per_night=?, tourist_tax=?, total_price=?, guest_nome=?, guest_cognome=?, guest_telefono=?, guest_email=?, orario_arrivo=?, note=?, status=?, source=?, checkin_status=? WHERE booking_code=?";
             try (PreparedStatement p=connection.prepareStatement(sql)) {
                 bindRoomId(p, 1, roomId);
-                p.setString(2,room == null ? null : room.roomCode()); p.setInt(3,guests); p.setDate(4,Date.valueOf(in)); p.setDate(5,Date.valueOf(out)); p.setLong(6,(long)nights); p.setDouble(7,requestedPrice); p.setDouble(8,touristTax); p.setDouble(9,nights*requestedPrice+touristTax);
-                p.setString(10,guestNome); p.setString(11,guestCognome);
-                p.setString(12,changes.guestTelefono()!=null?changes.guestTelefono().trim():existing.guestTelefono());
-                p.setString(13,changes.guestEmail()!=null?changes.guestEmail().trim():existing.guestEmail());
-                p.setString(14,changes.orarioArrivo()!=null?changes.orarioArrivo():existing.orarioArrivo());
-                p.setString(15,changes.note()!=null?changes.note():existing.note());
-                p.setString(16,status); p.setString(17,source); p.setString(18,checkinStatus); p.setString(19,code);
+                p.setString(2, room == null ? null : room.roomCode());
+                p.setInt(3, guests);
+                p.setDate(4, Date.valueOf(in));
+                p.setDate(5, Date.valueOf(out));
+                p.setLong(6, (long) nights);
+                p.setDouble(7, effectivePricePerNight);
+                p.setDouble(8, touristTax);
+                p.setDouble(9, effectivePricePerNight * nights + touristTax);
+                p.setString(10, guestNome);
+                p.setString(11, guestCognome);
+                p.setString(12, changes.guestTelefono() != null ? changes.guestTelefono().trim() : existing.guestTelefono());
+                p.setString(13, changes.guestEmail() != null ? changes.guestEmail().trim() : existing.guestEmail());
+                p.setString(14, changes.orarioArrivo() != null ? changes.orarioArrivo() : existing.orarioArrivo());
+                p.setString(15, changes.note() != null ? changes.note() : existing.note());
+                p.setString(16, status);
+                p.setString(17, source);
+                p.setString(18, checkinStatus);
+                p.setString(19, code);
                 boolean found=p.executeUpdate()>0;
                 if (found && "CANCELLED".equals(status)) deleteLinkedOtaBlocks(code);
                 connection.commit();
@@ -722,6 +757,66 @@ public class BookingRepository {
     private static boolean isDirectSource(String source) {
         String normalized = source == null ? "" : source.trim();
         return normalized.isEmpty() || "DIRECT".equalsIgnoreCase(normalized) || "SITO".equalsIgnoreCase(normalized);
+    }
+
+    /**
+     * Sum of daily_rates.price for each date in [checkIn, checkOut).
+     * Falls back to fallbackPrice when no row exists for a date.
+     */
+    private BigDecimal calculateStayTotal(int roomId, LocalDate checkIn, LocalDate checkOut, BigDecimal fallbackPrice)
+            throws SQLException {
+        if (checkOut.isBefore(checkIn) || checkIn.equals(checkOut)) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        long nights = ChronoUnit.DAYS.between(checkIn, checkOut);
+        java.sql.Date[] dates = new java.sql.Date[(int) nights];
+        for (long d = 0; d < nights; d++) {
+            dates[(int) d] = java.sql.Date.valueOf(checkIn.plusDays(d));
+        }
+        // Batch query for rates within the stay window
+        try {
+            StringBuilder sb = new StringBuilder("SELECT rate_date, price FROM daily_rates WHERE room_id=? AND rate_date IN (");
+            for (int i = 0; i < nights; i++) {
+                if (i > 0) sb.append(",");
+                sb.append("?");
+            }
+            sb.append(") ORDER BY rate_date");
+            try (PreparedStatement ps = connection.prepareStatement(sb.toString())) {
+                ps.setInt(1, roomId);
+                for (int i = 0; i < nights; i++) {
+                    ps.setObject(2 + i, dates[i]);
+                }
+                try (ResultSet rs = ps.executeQuery()) {
+                    java.util.Map<java.sql.Date, BigDecimal> map = new java.util.LinkedHashMap<>();
+                    while (rs.next()) {
+                        map.put(rs.getDate("rate_date"), rs.getBigDecimal("price"));
+                    }
+                    for (long d = 0; d < nights; d++) {
+                        BigDecimal p = map.get(dates[(int) d]);
+                        total = total.add(p != null ? p : fallbackPrice);
+                    }
+                    return total;
+                }
+            }
+        } catch (SQLException e) {
+            // Batch failed; fall back to per-date loop
+        }
+        for (long d = 0; d < nights; d++) {
+            try (PreparedStatement ps = connection.prepareStatement(
+                    "SELECT price FROM daily_rates WHERE room_id=? AND rate_date=?")) {
+                ps.setInt(1, roomId);
+                ps.setObject(2, dates[(int) d]);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        total = total.add(rs.getBigDecimal("price"));
+                    } else {
+                        total = total.add(fallbackPrice);
+                    }
+                }
+            }
+        }
+        return total;
     }
 
     @FunctionalInterface private interface SqlOperation<T> { T run() throws SQLException; }

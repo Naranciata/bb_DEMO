@@ -48,6 +48,27 @@
                 <button class="filter-btn" data-filter="vista">Vista</button>
             </div>
 
+            <!-- Barra ricerca soggiorno -->
+            <div class="search-bar" id="search-bar">
+                <div class="search-bar-group">
+                    <label for="checkin-search">Check-in</label>
+                    <input type="date" id="checkin-search">
+                </div>
+                <div class="search-bar-group">
+                    <label for="checkout-search">Check-out</label>
+                    <input type="date" id="checkout-search">
+                </div>
+                <div class="search-bar-group">
+                    <label for="ospiti-search">Ospiti</label>
+                    <select id="ospiti-search">
+                        <option value="1">1 Ospite</option>
+                        <option value="2" selected>2 Ospiti</option>
+                        <option value="3">3 Ospiti</option>
+                        <option value="4">4 Ospiti</option>
+                    </select>
+                </div>
+            </div>
+
             <div class="rooms-grid" id="rooms-grid">
                 <!-- Stanza 1 -->
                 <div class="room-card" data-category="coppia" data-base-price="95" data-max-guests="2">
@@ -150,33 +171,12 @@
 
             <form class="booking-form" id="booking-form">
                 <div class="form-grid">
-                    <div class="form-group">
-                        <label for="stanza">Seleziona Stanza</label>
-                        <select id="stanza" required>
-                            <option value="" disabled selected>-- Scegli la camera --</option>
-                        </select>
-                        <p id="availability-message" role="status" aria-live="polite" style="display:none; color:#f0a0a0; font-size:.9rem; margin:6px 0 0;"></p>
-                    </div>
+                    <input type="hidden" id="stanza" value="">
 
-                    <div class="form-group">
-                        <label for="ospiti">Numero Ospiti</label>
-                        <select id="ospiti" required>
-                            <option value="1">1 Ospite</option>
-                            <option value="2" selected>2 Ospiti</option>
-                            <option value="3">3 Ospiti</option>
-                            <option value="4">4 Ospiti</option>
-                        </select>
-                    </div>
+                    <input type="hidden" id="ospiti" value="2">
 
-                    <div class="form-group">
-                        <label for="checkin">Data Check-in</label>
-                        <input type="date" id="checkin" required>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="checkout">Data Check-out</label>
-                        <input type="date" id="checkout" required>
-                    </div>
+                    <input type="hidden" id="checkin" value="">
+                    <input type="hidden" id="checkout" value="">
 
                     <div class="form-group">
                         <label for="nome">Nome</label>

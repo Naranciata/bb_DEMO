@@ -93,6 +93,13 @@
         .planner-day-head { text-align:center; color:#d9c4af; white-space:nowrap; font-size:.8rem; }
         .planner-slot { grid-row:1; min-height:108px; border-right:1px solid #303437; border-bottom:1px solid #303437; }
         .planner-slot.weekend,.planner-day-head.weekend { background-color:#1a1d1f; }
+        .planner-slot-free { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px; cursor:default; }
+        .planner-slot-price { color:#8bd1a5; font-weight:700; font-size:.85rem; text-align:center; white-space:nowrap; }
+        .planner-slot-custom { color:#ffd27a; font-size:.65rem; margin-left:2px; }
+        .planner-slot-actions { display:flex; gap:4px; opacity:0; transition:opacity .15s; }
+        .planner-slot-free:hover .planner-slot-actions { opacity:1; }
+        .planner-slot-edit,.planner-slot-reset { background:#242729; border:1px solid #414548; border-radius:4px; color:#d9c4af; cursor:pointer; padding:3px 6px; font-size:.7rem; line-height:1; }
+        .planner-slot-edit:hover,.planner-slot-reset:hover { background:#303437; color:#fff; }
         .planner-booking { z-index:1; align-self:stretch; min-width:0; margin:5px 4px; padding:8px 9px; border-radius:7px; color:#fff; cursor:grab; box-shadow:0 2px 6px #0007; font-size:.8rem; line-height:1.3; display:flex; flex-direction:column; justify-content:center; gap:5px; overflow-wrap:anywhere; white-space:normal; }
         .planner-booking:active { cursor:grabbing; }
         .planner-booking-head,.planner-booking-meta { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
@@ -601,7 +608,48 @@
                 </div>
 
                 <section class="section-card"><h2>Andamento KPI</h2><div class="kpi-chart-wrap"><canvas id="kpi-chart" height="110" aria-label="Grafico Occupazione, ADR e RevPAR"></canvas><div id="kpi-chart-tooltip" class="kpi-chart-tooltip" role="status" hidden></div></div><p>Scala sinistra: occupazione (%). Scala destra: ADR e RevPAR (€). Formula: occupazione = notti vendute / notti disponibili; ADR = ricavo camere / notti vendute; RevPAR = ricavo camere / notti disponibili. Le camere fuori uso sono escluse dal denominatore.</p></section>
-                <section class="section-card"><h2>Gestione Tariffe &amp; Sconti</h2><div id="room-pricing-list"></div></section>
+                <section class="section-card" style="margin-top:24px;">
+                    <h2>Gestione Tariffe &amp; Sconti</h2>
+                    <p class="section-desc">Seleziona una camera, imposta il prezzo base e gestisci le tariffe giornaliere con un clic.</p>
+
+                    <div style="display:grid; grid-template-columns:240px 1fr; gap:24px; align-items:start;">
+                        <!-- Colonna sinistra: Camera e Prezzo Base -->
+                        <div>
+                            <label>Camera<select id="pricing-room" required></select></label>
+                            <div style="margin-top:14px;">
+                                <label>Prezzo base (€)<input id="pricing-base-price" type="number" min="0" step="0.50"></label>
+                                <button id="pricing-save-base" class="btn-action" type="button" style="margin-top:8px; width:100%;">Salva base</button>
+                            </div>
+                            <div id="pricing-base-status" style="color:#aaa39a; font-size:.82rem; margin-top:8px;">Seleziona una camera</div>
+                        </div>
+
+                        <!-- Colonna destra: Tariffe Giornaliere -->
+                        <div>
+                            <label>Data<input id="pricing-date" type="date"></label>
+                            <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+                                <button id="pricing-minus" class="btn-action" type="button">−5 €</button>
+                                <input id="pricing-price" type="number" min="0" step="0.50" placeholder="Prezzo personalizzato" style="flex:1;">
+                                <button id="pricing-plus" class="btn-action" type="button">+5 €</button>
+                            </div>
+                            <div style="display:flex; gap:6px; margin-top:10px; flex-wrap:wrap;">
+                                <button id="pricing-save" class="btn-action" type="button">Salva tariffa</button>
+                                <button id="pricing-update" class="btn-action" type="button">Aggiorna tariffa</button>
+                                <button id="pricing-delete" class="btn-action btn-danger" type="button">Elimina tariffa</button>
+                            </div>
+                            <div id="pricing-status" style="color:#aaa39a; font-size:.82rem; margin-top:6px;">Imposta una tariffa per la data selezionata</div>
+                        </div>
+                    </div>
+
+                    <div id="pricing-feedback" class="wide action-error" role="alert" style="margin-top:16px;"></div>
+
+                    <div style="margin-top:24px;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                            <h3 style="margin:0;">Tariffe Giornaliere Attive</h3>
+                            <button id="pricing-load-all" class="btn-action" type="button">↻ Ricarica tariffe</button>
+                        </div>
+                        <div id="pricing-rates-list" style="margin-top:10px;"></div>
+                    </div>
+                </section>
             </div>
 
             <div id="tab-planner" class="tab-pane active">
@@ -617,6 +665,7 @@
                         <div class="planner-toolbar-actions">
                             <button id="add-booking-btn" type="button" class="btn-action">Aggiungi prenotazione</button>
                             <button id="quick-ooo-btn" type="button" class="btn-action">Fuori uso</button>
+                            <button id="planner-refresh-rates" type="button" class="btn-action">Ricarica tariffe</button>
                         </div>
                     </div>
                     <div class="planner-legend">

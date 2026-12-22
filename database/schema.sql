@@ -91,6 +91,16 @@ ALTER TABLE bookings MODIFY COLUMN guest_email VARCHAR(255) NULL DEFAULT NULL CH
 ALTER TABLE bookings MODIFY COLUMN orario_arrivo VARCHAR(50) NULL DEFAULT NULL;
 ALTER TABLE bookings MODIFY COLUMN note TEXT NULL DEFAULT NULL;
 
+-- Daily rates for room-specific pricing overrides
+CREATE TABLE IF NOT EXISTS daily_rates (
+  rate_id INT AUTO_INCREMENT PRIMARY KEY,
+  room_id INT NOT NULL,
+  rate_date DATE NOT NULL,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0.00 CHECK (price >= 0),
+  CONSTRAINT fk_daily_rates_room FOREIGN KEY (room_id) REFERENCES rooms(room_id),
+  CONSTRAINT uq_daily_rates_room_date UNIQUE (room_id, rate_date)
+);
+
 -- Initial rooms data aligned with frontend (deluxe, romantica, panoramica, superior, familiare)
 INSERT INTO rooms (room_code, room_name, price_per_night, current_price, category, max_occupancy) VALUES
 ('deluxe', 'Camera Deluxe', 95.00, 95.00, 'coppia', 2),

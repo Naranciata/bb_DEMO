@@ -109,6 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let checkinEntries = [];
     let bookingGuestsByCode = new Map();
     let roomsMap = new Map();
+    let dailyRatesMap = new Map(); // key: "roomId-date" → price
     let activePlannerDrag = null;
     const checkinStatusOverrides = new Map();
 
@@ -301,6 +302,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
             renderIcalFeeds();
+            populatePricingRoomSelector();
 
             const currentYear = new Date().getFullYear();
             if (kpiYear) {
@@ -323,9 +325,11 @@ document.addEventListener('DOMContentLoaded', () => {
             loadingState.style.display = 'none';
             dashboardContent.style.display = 'block';
             renderDashboard();
+            // Build dailyRatesMap for planner free-slot prices
+            buildDailyRatesMap();
             renderKpis();
             renderPlanner();
-            loadOtaBlocks().then(() => renderPlanner());
+            loadOtaBlocks().then(() => { buildDailyRatesMap(); renderPlanner(); });
 
             // Initialize default date for alloggiati if empty
             if (alloggiatiDate && !alloggiatiDate.value) {
@@ -509,14 +513,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderRoomPricing() {
-        const root=document.getElementById('room-pricing-list'); if(!root) return; root.replaceChildren();
-        allRooms.forEach(room=>{const id=Number(room.roomId??room.id),current=Number(room.currentPrice??room.pricePerNight??0),previous=Number(room.previousPrice||0),row=document.createElement('div');row.className='pricing-row';
-            const label=document.createElement('strong');label.textContent=room.roomName??room.roomCode;
-            const price=document.createElement('span');price.innerHTML=`${previous>current?`<del>${formatCurrency(previous)}</del> `:''}${formatCurrency(current)}${previous>current?` <small>-${Math.round((previous-current)/previous*100)}%</small>`:''}`;
-            const input=document.createElement('input');input.type='number';input.min='0';input.step='.01';input.value=current.toFixed(2);input.setAttribute('aria-label',`Nuovo prezzo ${label.textContent}`);
-            const save=document.createElement('button');save.className='btn-action';save.textContent='Aggiorna prezzo';save.onclick=async()=>{const response=await fetch(`${API_BASE_URL}/rooms/${id}/price`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({newPrice:Number(input.value)})});if(!response.ok){alert(await readApiError(response));return;}await fetchData();};
-            row.append(label,price,input,save);root.append(row);
-        });
+        // Pricing UI now lives in the unified "Gestione Tariffe" panel
     }
 
     function escapeHtml(value) {
@@ -578,6 +575,50 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!Number(roomId)) return 'Non assegnata';
         const room = roomsMap.get(Number(roomId));
         return room ? room.name : `Camera #${roomId}`;
+    }
+
+    // Build a map of daily rates keyed by "roomId-date" for O(1) lookup in the planner
+    function buildDailyRatesMap() {
+        dailyRatesMap.clear();
+        for (const rate of (ratesCache || [])) {
+            const roomId = Number(rate.roomId ?? rate.room_id);
+            const date = rate.date || '';
+            const price = Number(rate.price);
+            if (roomId && date && Number.isFinite(price)) {
+                dailyRatesMap.set(`${roomId}-${date}`, price);
+            }
+        }
+    }
+
+    // Get the nightly price for a room/date: daily rate if set, otherwise base price
+    function getSlotPrice(roomId, date) {
+        const key = `${roomId}-${date}`;
+        if (dailyRatesMap.has(key)) return dailyRatesMap.get(key);
+        const room = roomsMap.get(roomId);
+        return room ? (room.pricePerNight ?? 0) : 0;
+    }
+
+    // Check if a planner slot is occupied by any booking or OOO block
+    function isSlotOccupied(roomId, date, start, days) {
+        const dateNum = Number(date);
+        const plannerEnd = Number(addIsoDays(start, days));
+        // Check bookings
+        for (const b of allBookings) {
+            if (String(b.status || '').toUpperCase() === 'CANCELLED') continue;
+            if (Number(b.roomId ?? b.room_id ?? 0) !== roomId) continue;
+            const ci = Number(b.checkInDate ?? b.check_in_date ?? '');
+            const co = Number(b.checkOutDate ?? b.check_out_date ?? '');
+            if (co > dateNum && ci < dateNum) return true;
+        }
+        // Check OOO blocks
+        for (const block of (otaRecords || [])) {
+            if (block.source !== 'OUT_OF_ORDER') continue;
+            if (Number(block.roomId) !== roomId) continue;
+            const bi = Number(block.checkIn || '');
+            const bo = Number(block.checkOut || '');
+            if (bo > dateNum && bi < dateNum) return true;
+        }
+        return false;
     }
 
     function cleanContact(value) {
@@ -802,6 +843,45 @@ document.addEventListener('DOMContentLoaded', () => {
                 slot.dataset.date = date;
                 slot.style.gridColumn = String(index + 2);
                 slot.title = `${roomName.textContent} · ${formatDate(date)}`;
+
+                // For FREE slots: show price and allow edit/reset
+                if (roomId > 0 && !isSlotOccupied(roomId, date, start, days)) {
+                    const price = getSlotPrice(roomId, date);
+                    const hasCustomRate = dailyRatesMap.has(`${roomId}-${date}`);
+                    slot.classList.add('planner-slot-free');
+                    slot.innerHTML = `<div class="planner-slot-price">${formatCurrency(price)}${hasCustomRate ? ' <span class="planner-slot-custom" title="Tariffa personalizzata">*</span>' : ''}</div><div class="planner-slot-actions"><button class="planner-slot-edit" title="Modifica prezzo" type="button">✏️</button><button class="planner-slot-reset" title="Reset al prezzo base (${(roomsMap.get(roomId)?.pricePerNight ?? 0).toFixed(2)} €)" type="button">↺</button></div>`;
+
+                    slot.querySelector('.planner-slot-edit').addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const current = prompt(`Prezzo attuale per ${roomName.textContent} il ${formatDate(date)}:`, price.toFixed(2));
+                        if (current === null) return;
+                        const newPrice = parseFloat(current);
+                        if (isNaN(newPrice) || newPrice < 0) { showPanelMessage(plannerFeedback, 'Prezzo non valido.', 'error'); return; }
+                        fetch(`${API_BASE_URL}/daily-rates`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ roomId, date, price: newPrice })
+                        }).then(async res => {
+                            if (!res.ok) throw new Error(await readApiError(res));
+                            showPanelMessage(plannerFeedback, `Prezzo impostato a ${formatCurrency(newPrice)} per il ${formatDate(date)}.`, 'success');
+                            buildDailyRatesMap(); renderPlanner();
+                        }).catch(err => showPanelMessage(plannerFeedback, `Aggiornamento prezzo non riuscito: ${err.message}`, 'error'));
+                    });
+
+                    slot.querySelector('.planner-slot-reset').addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const basePrice = roomsMap.get(roomId)?.pricePerNight ?? 0;
+                        fetch(`${API_BASE_URL}/daily-rates`, {
+                            method: 'DELETE',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ roomId, date })
+                        }).then(async res => {
+                            if (!res.ok) throw new Error(await readApiError(res));
+                            showPanelMessage(plannerFeedback, `Prezzo resettato a ${formatCurrency(basePrice)} (prezzo base) per il ${formatDate(date)}.`, 'success');
+                            buildDailyRatesMap(); renderPlanner();
+                        }).catch(err => showPanelMessage(plannerFeedback, `Reset prezzo non riuscito: ${err.message}`, 'error'));
+                    });
+                }
                 row.appendChild(slot);
             }
             let plannerGhost = null;
@@ -1915,6 +1995,18 @@ document.addEventListener('DOMContentLoaded', () => {
         renderDashboard();
     });
 
+    const plannerRefreshRates = document.getElementById('planner-refresh-rates');
+    if (plannerRefreshRates) {
+        plannerRefreshRates.addEventListener('click', async () => {
+            const loaded = await loadPricingRates();
+            if (loaded) {
+                buildDailyRatesMap();
+                renderPlanner();
+                showPanelMessage(plannerFeedback, 'Tariffe ricaricate e planner aggiornato.', 'success');
+            }
+        });
+    }
+
     resetFiltersBtn.addEventListener('click', () => {
         searchInput.value = '';
         roomFilter.value = '';
@@ -1974,6 +2066,314 @@ document.addEventListener('DOMContentLoaded', () => {
     // Set initial sort class on checkInDate header
     const initialTh = document.querySelector('#bookings-table th[data-sort="checkInDate"]');
     if (initialTh) initialTh.classList.add('desc');
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Gestione Tariffe & Sconti (unificato)
+    // ─────────────────────────────────────────────────────────────────────────────
+    const pricingRoom = document.getElementById('pricing-room');
+    const pricingBasePrice = document.getElementById('pricing-base-price');
+    const pricingSaveBase = document.getElementById('pricing-save-base');
+    const pricingBaseStatus = document.getElementById('pricing-base-status');
+    const pricingDate = document.getElementById('pricing-date');
+    const pricingPrice = document.getElementById('pricing-price');
+    const pricingMinus = document.getElementById('pricing-minus');
+    const pricingPlus = document.getElementById('pricing-plus');
+    const pricingSave = document.getElementById('pricing-save');
+    const pricingUpdate = document.getElementById('pricing-update');
+    const pricingDelete = document.getElementById('pricing-delete');
+    const pricingStatus = document.getElementById('pricing-status');
+    const pricingFeedback = document.getElementById('pricing-feedback');
+    const pricingRatesList = document.getElementById('pricing-rates-list');
+    const pricingLoadAll = document.getElementById('pricing-load-all');
+
+    let ratesCache = [];
+    let selectedPricingDate = null;
+
+    // Render the active daily rates list for the selected room
+    function renderPricingRatesList() {
+        if (!pricingRatesList || !pricingRoom) return;
+        const selectedRoomId = pricingRoom.value;
+        const filtered = ratesCache.filter(r => String(r.roomId ?? r.room_id) === selectedRoomId);
+        if (!filtered.length) {
+            pricingRatesList.innerHTML = '<p style="color:#777; font-size:.85rem;">Nessuna tariffa giornaliera per questa camera.</p>';
+            return;
+        }
+        filtered.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+        pricingRatesList.innerHTML = '';
+        filtered.forEach(rate => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 12px; border:1px solid #373b3d; border-radius:6px; margin-bottom:6px;';
+            const info = document.createElement('span');
+            info.style.cssText = 'color:#d9c4af; font-size:.9rem;';
+            info.textContent = `${formatDate(rate.date)} — ${formatCurrency(rate.price)}`;
+            const actions = document.createElement('div');
+            actions.style.cssText = 'display:flex; gap:6px;';
+            const loadBtn = document.createElement('button');
+            loadBtn.className = 'btn-action';
+            loadBtn.textContent = 'Carica';
+            loadBtn.addEventListener('click', () => {
+                pricingDate.value = rate.date || '';
+                pricingPrice.value = rate.price || '';
+                selectedPricingDate = rate.date || '';
+                showPanelMessage(pricingFeedback, `Tariffa del ${formatDate(rate.date)} caricata.`, 'success');
+            });
+            const delBtn = document.createElement('button');
+            delBtn.className = 'btn-action btn-danger';
+            delBtn.textContent = 'Elimina';
+            delBtn.addEventListener('click', async () => {
+                const roomId = pricingRoom?.value;
+                const date = rate.date || '';
+                if (!roomId || !date) return;
+                const confirmed = await showConfirmDialog({
+                    title: 'Eliminare la tariffa?',
+                    message: `${getBookingRoomInfo(Number(roomId))} · ${formatDate(date)}`,
+                    confirmLabel: 'Elimina',
+                    cancelLabel: 'Annulla'
+                });
+                if (confirmed !== 'confirm') return;
+                try {
+                    const response = await fetch(`${API_BASE_URL}/daily-rates`, {
+                        method: 'DELETE',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ roomId: Number(roomId), date })
+                    });
+                    if (!response.ok) throw new Error(await readApiError(response));
+                    showPanelMessage(pricingFeedback, `Tariffa del ${formatDate(date)} eliminata.`, 'success');
+                    selectedPricingDate = null;
+                    pricingDate.value = '';
+                    pricingPrice.value = '';
+                    loadPricingRates();
+                } catch (error) {
+                    showPanelMessage(pricingFeedback, `Eliminazione non riuscita: ${error.message}.`, 'error');
+                }
+            });
+            actions.append(loadBtn, delBtn);
+            row.append(info, actions);
+            pricingRatesList.appendChild(row);
+        });
+    }
+
+    // Fetch all daily rates from the API
+    function loadPricingRates() {
+        return fetch(`${API_BASE_URL}/daily-rates`)
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then(data => {
+                ratesCache = Array.isArray(data) ? data : [];
+                renderPricingRatesList();
+                return true;
+            })
+            .catch(error => {
+                if (pricingFeedback) {
+                    showPanelMessage(pricingFeedback, `Endpoint /daily-rates non disponibile (${error.message}).`, 'error');
+                }
+                ratesCache = [];
+                return false;
+            });
+    }
+
+    // Populate the room selector
+    function populatePricingRoomSelector() {
+        if (!pricingRoom) return;
+        pricingRoom.innerHTML = '<option value="">Seleziona camera</option>';
+        allRooms.forEach(room => {
+            const id = room.roomId ?? room.id;
+            const name = room.roomName ?? room.name ?? room.roomCode ?? `Camera ${id}`;
+            const option = document.createElement('option');
+            option.value = String(id);
+            option.textContent = name;
+            pricingRoom.appendChild(option);
+        });
+    }
+
+    // Update the base price display from the rooms map
+    function updatePricingBasePrice() {
+        if (!pricingRoom || !pricingBasePrice) return;
+        const roomId = Number(pricingRoom.value);
+        if (!roomId || !roomsMap.has(roomId)) {
+            pricingBasePrice.value = '';
+            pricingBaseStatus.textContent = 'Seleziona una camera';
+            return;
+        }
+        const roomInfo = roomsMap.get(roomId);
+        pricingBasePrice.value = roomInfo.pricePerNight ?? '';
+        pricingBaseStatus.textContent = `Base: ${roomInfo.pricePerNight.toFixed(2)} €`;
+    }
+
+    // Update the status message
+    function setPricingStatus(message) {
+        if (!pricingStatus) return;
+        pricingStatus.textContent = message;
+    }
+
+    // Adjust price by +/- delta
+    function adjustPricingPrice(delta) {
+        if (!pricingPrice) return;
+        const current = Number(pricingPrice.value) || 0;
+        const newValue = Math.max(0, current + delta);
+        pricingPrice.value = newValue.toFixed(2);
+        updatePricingBasePrice();
+        const roomId = Number(pricingRoom?.value);
+        if (roomId) {
+            setPricingStatus(`Prezzo: ${newValue.toFixed(2)} €`);
+        }
+    }
+
+    // Validate common fields
+    function getPricingFields() {
+        const roomId = pricingRoom?.value;
+        const date = pricingDate?.value;
+        const price = pricingPrice?.value;
+        if (!roomId || !date || !price) {
+            showPanelMessage(pricingFeedback, 'Compila camera, data e prezzo.', 'error');
+            return null;
+        }
+        return { roomId: Number(roomId), date, price: Number(price) };
+    }
+
+    // Save base price button
+    if (pricingSaveBase) {
+        pricingSaveBase.addEventListener('click', () => {
+            updatePricingBasePrice();
+            const roomId = Number(pricingRoom?.value);
+            if (roomId && pricingBasePrice) {
+                showPanelMessage(pricingFeedback, `Prezzo base aggiornato per ${getBookingRoomInfo(roomId)}.`, 'success');
+            }
+        });
+    }
+
+    // Save button (POST)
+    if (pricingSave) {
+        pricingSave.addEventListener('click', async () => {
+            const fields = getPricingFields();
+            if (!fields) return;
+            try {
+                const response = await fetch(`${API_BASE_URL}/daily-rates`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(fields)
+                });
+                if (!response.ok) throw new Error(await readApiError(response));
+                showPanelMessage(pricingFeedback, `Tariffa salvata per il ${formatDate(fields.date)}.`, 'success');
+                setPricingStatus(`Tariffa impostata: ${formatDate(fields.date)} — ${formatCurrency(fields.price)}`);
+                selectedPricingDate = null;
+                pricingDate.value = '';
+                pricingPrice.value = '';
+                loadPricingRates();
+            } catch (error) {
+                showPanelMessage(pricingFeedback, `Salvataggio non riuscito: ${error.message}.`, 'error');
+            }
+        });
+    }
+
+    // Update button (PUT)
+    if (pricingUpdate) {
+        pricingUpdate.addEventListener('click', async () => {
+            const fields = getPricingFields();
+            if (!fields) return;
+            try {
+                const response = await fetch(`${API_BASE_URL}/daily-rates`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(fields)
+                });
+                if (!response.ok) throw new Error(await readApiError(response));
+                showPanelMessage(pricingFeedback, `Tariffa del ${formatDate(fields.date)} aggiornata.`, 'success');
+                setPricingStatus(`Tariffa aggiornata: ${formatDate(fields.date)} — ${formatCurrency(fields.price)}`);
+                selectedPricingDate = null;
+                pricingDate.value = '';
+                pricingPrice.value = '';
+                loadPricingRates();
+            } catch (error) {
+                showPanelMessage(pricingFeedback, `Aggiornamento non riuscito: ${error.message}.`, 'error');
+            }
+        });
+    }
+
+    // Delete button (DELETE)
+    if (pricingDelete) {
+        pricingDelete.addEventListener('click', async () => {
+            const roomId = pricingRoom?.value;
+            const date = pricingDate?.value;
+            if (!roomId || !date) {
+                showPanelMessage(pricingFeedback, 'Seleziona camera e data da eliminare.', 'error');
+                return;
+            }
+            const confirmed = await showConfirmDialog({
+                title: 'Eliminare la tariffa?',
+                message: `${getBookingRoomInfo(Number(roomId))} · ${formatDate(date)}`,
+                confirmLabel: 'Elimina',
+                cancelLabel: 'Annulla'
+            });
+            if (confirmed !== 'confirm') return;
+            try {
+                const response = await fetch(`${API_BASE_URL}/daily-rates`, {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ roomId: Number(roomId), date })
+                });
+                if (!response.ok) throw new Error(await readApiError(response));
+                showPanelMessage(pricingFeedback, `Tariffa del ${formatDate(date)} eliminata.`, 'success');
+                selectedPricingDate = null;
+                pricingDate.value = '';
+                pricingPrice.value = '';
+                loadPricingRates();
+            } catch (error) {
+                showPanelMessage(pricingFeedback, `Eliminazione non riuscita: ${error.message}.`, 'error');
+            }
+        });
+    }
+
+    // Load all rates button
+    if (pricingLoadAll) {
+        pricingLoadAll.addEventListener('click', async () => {
+            const roomId = pricingRoom?.value;
+            if (!roomId) {
+                showPanelMessage(pricingFeedback, 'Seleziona una camera.', 'error');
+                return;
+            }
+            const loaded = await loadPricingRates();
+            if (loaded) {
+                showPanelMessage(pricingFeedback, 'Tariffe ricaricate.', 'success');
+            }
+        });
+    }
+
+    // Room selector change → refresh rates, update base price and status
+    if (pricingRoom) {
+        pricingRoom.addEventListener('change', () => {
+            selectedPricingDate = null;
+            pricingDate.value = '';
+            pricingPrice.value = '';
+            updatePricingBasePrice();
+            setPricingStatus('Imposta una tariffa per la data selezionata');
+            loadPricingRates();
+        });
+    }
+
+    // +/- buttons
+    if (pricingMinus) {
+        pricingMinus.addEventListener('click', () => adjustPricingPrice(-5));
+    }
+    if (pricingPlus) {
+        pricingPlus.addEventListener('click', () => adjustPricingPrice(5));
+    }
+
+    // Price input → update status live
+    if (pricingPrice) {
+        pricingPrice.addEventListener('input', () => {
+            updatePricingBasePrice();
+            const roomId = Number(pricingRoom?.value);
+            if (roomId) {
+                setPricingStatus(`Prezzo: ${Number(pricingPrice.value || 0).toFixed(2)} €`);
+            }
+        });
+    }
+
+    // Load pricing rates on init
+    loadPricingRates();
 
     // Initial load
     fetchData();

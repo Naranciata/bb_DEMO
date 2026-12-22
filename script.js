@@ -1,10 +1,13 @@
 document.addEventListener('DOMContentLoaded', () => {
     const API_BASE_URL = 'http://localhost:8000/api';
     const bookingForm = document.getElementById('booking-form');
-    const roomSelect = document.getElementById('stanza');
+    let selectedRoomCode = '';
     const checkinInput = document.getElementById('checkin');
     const checkoutInput = document.getElementById('checkout');
     const guestsSelect = document.getElementById('ospiti');
+    const checkinSearch = document.getElementById('checkin-search');
+    const checkoutSearch = document.getElementById('checkout-search');
+    const guestsSearch = document.getElementById('ospiti-search');
     const nameInput = document.getElementById('nome');
     const surnameInput = document.getElementById('cognome');
     const emailInput = document.getElementById('email');
@@ -73,6 +76,41 @@ document.addEventListener('DOMContentLoaded', () => {
     bookingForm.addEventListener('input', hideError);
     bookingForm.addEventListener('change', hideError);
 
+    // Inizializza #ospiti dal valore corrente di #ospiti-search
+    if (guestsSearch && guestsSelect) {
+        guestsSelect.value = guestsSearch.value;
+    }
+
+    // Inizializza #checkin e #checkout dai valori correnti di #checkin-search e #checkout-search
+    if (checkinSearch && checkinInput && checkinSearch.value) {
+        checkinInput.value = checkinSearch.value;
+    }
+    if (checkoutSearch && checkoutInput && checkoutSearch.value) {
+        checkoutInput.value = checkoutSearch.value;
+    }
+
+    // Sincronizzazione search-bar → form prenotazione
+    if (checkinSearch) {
+        checkinSearch.addEventListener('change', () => {
+            if (checkinInput) checkinInput.value = checkinSearch.value;
+            if (checkinInput) checkinInput.dispatchEvent(new Event('change'));
+        });
+    }
+    if (checkoutSearch) {
+        checkoutSearch.addEventListener('change', () => {
+            if (checkoutInput) checkoutInput.value = checkoutSearch.value;
+            if (checkoutInput) checkoutInput.dispatchEvent(new Event('change'));
+        });
+    }
+    if (guestsSearch) {
+        guestsSearch.addEventListener('change', () => {
+            if (guestsSelect) guestsSelect.value = guestsSearch.value;
+            if (guestsSelect) guestsSelect.dispatchEvent(new Event('change'));
+            refreshRoomOptions();
+            updateRoomCardStates();
+        });
+    }
+
     const roomsGrid = document.getElementById('rooms-grid');
     const roomsLoadError = document.createElement('p');
     roomsLoadError.className = 'form-error-box';
@@ -84,6 +122,104 @@ document.addEventListener('DOMContentLoaded', () => {
     let availabilityRequestId = 0;
     let unavailableRoomIds = new Set();
 
+    // Cache tariffe giornaliere globale (chiave = "YYYY-MM-DD" → price)
+    let allDailyRatesCache = null;
+    let allDailyRatesFetchedAt = 0;
+    const ALL_RATES_TTL = 60000; // 1 minuto
+
+    async function loadAllDailyRates() {
+        if (allDailyRatesCache && Date.now() - allDailyRatesFetchedAt < ALL_RATES_TTL) {
+            return allDailyRatesCache;
+        }
+        try {
+            const resp = await fetch(`${API_BASE_URL}/daily-rates`);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const rates = await resp.json();
+            const rateMap = new Map();
+            if (Array.isArray(rates)) {
+                for (const r of rates) {
+                    rateMap.set(`${r.roomId ?? r.room_id}-${r.date}`, r.price ?? r.rate);
+                }
+            }
+            allDailyRatesCache = rateMap;
+            allDailyRatesFetchedAt = Date.now();
+            return rateMap;
+        } catch (error) {
+            console.warn('Impossibile caricare le tariffe giornaliere:', error);
+            return allDailyRatesCache || new Map();
+        }
+    }
+
+    // Calcola la somma notte per notte sull'intervallo [checkIn, checkOut)
+    async function calculateStayTotal(roomId, basePrice, checkIn, checkOut) {
+        const checkinDate = new Date(checkIn + 'T00:00:00');
+        const checkoutDate = new Date(checkOut + 'T00:00:00');
+        const nights = Math.ceil((checkoutDate - checkinDate) / (1000 * 3600 * 24));
+        if (nights <= 0) return { total: basePrice, nights: 1, nightlyDetails: [] };
+
+        const rateMap = await loadAllDailyRates();
+        let total = 0;
+        const nightlyDetails = [];
+        for (let n = 0; n < nights; n++) {
+            const d = new Date(checkinDate);
+            d.setDate(d.getDate() + n);
+            const dateStr = getLocalDateString(d);
+            const key = `${roomId}-${dateStr}`;
+            const price = rateMap.has(key) ? Number(rateMap.get(key)) : basePrice;
+            total += price;
+            nightlyDetails.push({ date: dateStr, price });
+        }
+        return { total, nights, nightlyDetails };
+    }
+
+    // Aggiorna il prezzo visualizzato su una singola scheda camera
+    function updateRoomCardPrice(card, stayTotal, basePrice, checkIn, checkOut) {
+        const priceEl = card.querySelector('.price');
+        if (!priceEl) return;
+
+        const hasBothDates = checkIn && checkOut && checkOut > checkIn;
+
+        if (hasBothDates && stayTotal !== undefined) {
+            const nights = stayTotal.nights;
+            const total = stayTotal.total;
+            // Rimuovi eventuale prezzo precedente (incluso del se presente)
+            priceEl.innerHTML = '';
+            priceEl.append(`€ ${Number(total).toFixed(2)} per ${nights} ${nights === 1 ? 'notte' : 'notti'}`);
+        } else {
+            // Mostra prezzo base / tariffa corrente
+            priceEl.innerHTML = `€ ${Number(basePrice).toFixed(2)} <small>/ notte</small>`;
+        }
+    }
+
+    // Aggiorna i prezzi di tutte le schede camera visibili
+    async function updateAllRoomCardPrices() {
+        const checkIn = checkinInput.value;
+        const CheckOut = checkoutInput.value;
+        const hasBothDates = checkIn && CheckOut && CheckOut > checkIn;
+
+        // Se non ci sono entrambe le date, resetta tutte al prezzo base
+        if (!hasBothDates) {
+            document.querySelectorAll('.room-card').forEach(card => {
+                const basePrice = card.dataset.basePrice || 0;
+                updateRoomCardPrice(card, null, basePrice, null, null);
+            });
+            return;
+        }
+
+        // Carica tariffe e aggiorna le card visibili
+        const visibleCards = [...document.querySelectorAll('.room-card')].filter(c => c.style.display !== 'none');
+        await Promise.all(visibleCards.map(async (card) => {
+            const roomId = card.dataset.roomId;
+            const basePrice = Number(card.dataset.basePrice) || 0;
+            if (roomId) {
+                const stayTotal = await calculateStayTotal(roomId, basePrice, checkIn, CheckOut);
+                updateRoomCardPrice(card, stayTotal, basePrice, checkIn, CheckOut);
+            } else {
+                updateRoomCardPrice(card, { total: basePrice, nights: 1 }, basePrice, checkIn, CheckOut);
+            }
+        }));
+    }
+
     const roomPresentation = {
         deluxe: { image: 'img/1-deluxe.jpg', description: 'Spaziosa e luminosa, arredata con mobili d\'epoca e affaccio sul giardino interno.', amenities: ['Wi-Fi Gratuito', 'Aria Condizionata', 'Bagno privato con doccia idromassaggio'] },
         romantica: { image: 'img/2-suite-romantica.jpg', description: 'Ideale per coppie, dotata di letto king size, travi a vista e romantica vasca freestanding.', amenities: ['Letto King Size', 'Vasca freestanding in camera', 'Minibar e Macchina Nespresso'] },
@@ -94,8 +230,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderRooms(rooms) {
         roomsByCode = new Map(rooms.map(room => [room.roomCode, room]));
-        roomSelect.replaceChildren(new Option('-- Scegli la camera --', '', true, true));
-        roomSelect.options[0].disabled = true;
         roomsGrid.replaceChildren();
 
         rooms.forEach((room, index) => {
@@ -106,6 +240,7 @@ document.addEventListener('DOMContentLoaded', () => {
             card.dataset.roomCode = room.roomCode;
             card.dataset.basePrice = room.currentPrice ?? room.pricePerNight;
             card.dataset.maxGuests = room.maxOccupancy;
+            card.dataset.roomId = room.roomId;
 
             const image = document.createElement('div');
             image.className = 'room-img';
@@ -148,40 +283,32 @@ document.addEventListener('DOMContentLoaded', () => {
             card.append(image, info);
             roomsGrid.append(card);
 
-            const option = new Option(`${index + 1}. ${room.roomName} (€${room.currentPrice ?? room.pricePerNight}/notte)`, room.roomCode);
-            option.dataset.price = room.currentPrice ?? room.pricePerNight;
-            option.dataset.maxGuests = room.maxOccupancy;
-            option.dataset.baseLabel = option.textContent;
-            roomSelect.add(option);
         });
 
         bookRoomButtons = document.querySelectorAll('.book-room-btn');
         attachRoomBookingButtons();
         applyRoomFilter(document.querySelector('.filter-btn.active')?.dataset.filter || 'all');
         refreshRoomAvailability();
+        updateGuestsFromRoom();
     }
 
     function refreshRoomOptions() {
-        const selectedRoomCode = roomSelect.value;
         const selectedRoom = roomsByCode.get(selectedRoomCode);
         let selectionInvalid = false;
-        [...roomSelect.options].slice(1).forEach(option => {
-            const room = roomsByCode.get(option.value);
-            const overCapacity = Number(guestsSelect.value || 1) > Number(room?.maxOccupancy || option.dataset.maxGuests);
-            const unavailable = unavailableRoomIds.has(Number(room?.roomId));
-            option.disabled = overCapacity || unavailable;
-            option.textContent = `${option.dataset.baseLabel}${unavailable ? ' — Non disponibile' : overCapacity ? ' — Capienza insufficiente' : ''}`;
-            if (option.value === selectedRoomCode && (unavailable || overCapacity)) selectionInvalid = true;
-        });
+        if (selectedRoom) {
+            const overCapacity = Number(guestsSelect.value || 1) > Number(selectedRoom.maxOccupancy);
+            const unavailable = unavailableRoomIds.has(Number(selectedRoom.roomId));
+            if (unavailable || overCapacity) selectionInvalid = true;
+        }
         if (selectionInvalid) {
-            roomSelect.value = '';
+            selectedRoomCode = '';
+            const hiddenStanza = document.getElementById('stanza');
+            if (hiddenStanza) hiddenStanza.value = '';
             if (availabilityMessage) {
-                availabilityMessage.textContent = unavailableRoomIds.has(Number(selectedRoom?.roomId))
-                    ? 'La stanza selezionata non è disponibile nelle date scelte. Seleziona un’altra stanza.'
-                    : 'La stanza selezionata non può ospitare il numero di ospiti indicato. Seleziona un’altra stanza.';
+                availabilityMessage.textContent = 'La stanza selezionata non è più disponibile per i criteri scelti. Seleziona un\u2019altra stanza.';
                 availabilityMessage.style.display = 'block';
             }
-            calculatePrice();
+            safeCalculatePrice();
         }
     }
 
@@ -213,6 +340,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 .filter(period => period.start && period.end && period.start < checkOut && period.end > checkIn)
                 .map(period => Number(period.roomId)));
             refreshRoomOptions();
+            updateRoomCardStates();
             if (availabilityMessage && !availabilityMessage.textContent.startsWith('La stanza selezionata')) {
                 availabilityMessage.textContent = '';
                 availabilityMessage.style.display = 'none';
@@ -227,6 +355,62 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             console.warn('Impossibile verificare la disponibilità delle camere:', error);
         }
+    }
+
+    function updateRoomCardStates() {
+        const selectedRoom = selectedRoomCode ? roomsByCode.get(selectedRoomCode) : null;
+        const selectedRoomId = selectedRoom ? Number(selectedRoom.roomId) : null;
+        const selectedGuests = Number(guestsSelect.value || 1);
+
+        document.querySelectorAll('.room-card').forEach(card => {
+            const roomId = Number(card.dataset.roomId);
+            const cardMaxGuests = Number(card.dataset.maxGuests || 1);
+            const isUnavailable = unavailableRoomIds.has(roomId);
+            const isOverCapacity = selectedGuests > cardMaxGuests;
+            const isUnavailableOrOver = isUnavailable || isOverCapacity;
+
+            // Toggle selected class
+            if (roomId === selectedRoomId) {
+                card.classList.add('room-card--selected');
+            } else {
+                card.classList.remove('room-card--selected');
+            }
+
+            // Toggle unavailable class
+            if (isUnavailableOrOver) {
+                card.classList.add('room-card--unavailable');
+            } else {
+                card.classList.remove('room-card--unavailable');
+            }
+
+            // Update button text and disabled state
+            const btn = card.querySelector('.book-room-btn');
+            if (!btn) return;
+            if (roomId === selectedRoomId) {
+                btn.textContent = '✓ Selezionata';
+                btn.disabled = false;
+            } else if (isUnavailableOrOver) {
+                btn.textContent = 'Non disponibile';
+                btn.disabled = true;
+            } else {
+                btn.textContent = 'Prenota questa stanza';
+                btn.disabled = false;
+            }
+
+            // Update availability text
+            const stock = card.querySelector('.room-availability');
+            if (stock) {
+                if (roomId === selectedRoomId) {
+                    stock.textContent = 'Camera selezionata';
+                } else if (isUnavailable) {
+                    stock.textContent = 'Non disponibile per queste date';
+                } else if (isOverCapacity) {
+                    stock.textContent = `Capienza massima: ${cardMaxGuests} ospiti`;
+                } else {
+                    stock.textContent = 'Disponibile';
+                }
+            }
+        });
     }
 
     function applyRoomFilter(filterValue) {
@@ -246,8 +430,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (error) {
             roomsGrid.replaceChildren();
             bookRoomButtons = [];
-            roomSelect.replaceChildren(new Option('-- Scegli la camera --', '', true, true));
-            roomSelect.options[0].disabled = true;
+            selectedRoomCode = '';
             roomsLoadError.textContent = `Impossibile caricare le camere: ${error.message}`;
             roomsLoadError.style.display = 'block';
         }
@@ -288,12 +471,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // Imposta la data minima di check-in a oggi
     const today = getLocalDateString();
     checkinInput.min = today;
+    if (checkinSearch) checkinSearch.min = today;
 
     // Imposta la data minima iniziale di check-out (domani)
     const initialCheckin = new Date();
     const initialCheckout = new Date(initialCheckin);
     initialCheckout.setDate(initialCheckout.getDate() + 1);
     checkoutInput.min = getLocalDateString(initialCheckout);
+    if (checkoutSearch) checkoutSearch.min = getLocalDateString(initialCheckout);
 
     // Funzione per aggiornare e disabilitare gli orari di arrivo passati se il check-in è oggi
     function updateArrivalTimeOptions() {
@@ -356,69 +541,215 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
                 const roomType = btn.getAttribute('data-room');
-                roomSelect.value = roomType;
-                roomSelect.dispatchEvent(new Event('change'));
+                selectedRoomCode = roomType;
+                // Reset cache tariffe quando cambia la camera
+                dailyRatesCache = new Map();
+                const hiddenStanza = document.getElementById('stanza');
+                if (hiddenStanza) hiddenStanza.value = roomType;
                 
                 if (!checkinInput.value || checkinInput.value < today) {
                     checkinInput.value = today;
+                    if (checkinSearch) checkinSearch.value = today;
                     const nextDay = new Date();
                     nextDay.setDate(nextDay.getDate() + 1);
                     const nextDayStr = getLocalDateString(nextDay);
                     checkoutInput.min = nextDayStr;
+                    if (checkoutSearch) checkoutSearch.min = nextDayStr;
                     if (!checkoutInput.value || checkoutInput.value <= today) {
                         checkoutInput.value = nextDayStr;
+                        if (checkoutSearch) checkoutSearch.value = nextDayStr;
                     }
                 }
                 refreshRoomAvailability();
                 updateArrivalTimeOptions();
+                updateRoomCardStates();
 
                 // Scorri dolcemente alla sezione prenotazione
                 document.getElementById('prenota').scrollIntoView({ behavior: 'smooth' });
-                calculatePrice();
+                updateGuestsFromRoom();
+                safeCalculatePrice();
             });
         });
     }
 
-    // Funzione per calcolare le notti e il totale
-    function calculatePrice() {
-        const selectedOption = roomSelect.options[roomSelect.selectedIndex];
+    // Cache delle tariffe giornaliere: key = "roomId" → [{date, price}]
+    let dailyRatesCache = new Map();
+    let dailyRatesRequestId = 0;
+
+    // Contatore per invalidare calcoli prezzo in-flight obsoleti
+    let priceCalcRequestId = 0;
+
+    // Funzione per ottenere le tariffe giornaliere di una camera
+    async function loadDailyRates(roomId) {
+        const cacheKey = String(roomId);
+        if (dailyRatesCache.has(cacheKey)) return dailyRatesCache.get(cacheKey);
+        const requestId = ++dailyRatesRequestId;
+        try {
+            const resp = await fetch(`${API_BASE_URL}/daily-rates?roomId=${roomId}`);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const rates = await resp.json();
+            if (requestId !== dailyRatesRequestId) return dailyRatesCache.get(cacheKey) || [];
+            // Restituisce copia per evitare mutazioni della cache
+            const result = rates.map(r => ({ date: r.date, price: r.price }));
+            dailyRatesCache.set(cacheKey, result);
+            return result;
+        } catch (error) {
+            if (requestId !== dailyRatesRequestId) return [];
+            console.warn('Impossibile caricare le tariffe giornaliere:', error);
+            return [];
+        }
+    }
+
+    // Calcola il totale del soggiorno notte per notte usando le tariffe giornaliere
+    async function calculatePriceWithDailyRates() {
         const checkinVal = checkinInput.value;
         const checkoutVal = checkoutInput.value;
+        const thisCalcId = ++priceCalcRequestId;
 
-        if (roomSelect.value && checkinVal && checkoutVal) {
-            const checkinDate = new Date(checkinVal);
-            const checkoutDate = new Date(checkoutVal);
-            const timeDiff = checkoutDate.getTime() - checkinDate.getTime();
-            const nights = Math.ceil(timeDiff / (1000 * 3600 * 24));
+        if (!selectedRoomCode || !checkinVal || !checkoutVal) {
+            priceCalcBox.style.display = 'none';
+            return null;
+        }
 
-            if (nights > 0) {
-                const pricePerNight = parseFloat(selectedOption.getAttribute('data-price'));
-                const guests = Number(guestsSelect.value) || 1;
-                const roomTotal = nights * pricePerNight;
+        const selectedRoom = roomsByCode.get(selectedRoomCode);
+        if (!selectedRoom) {
+            priceCalcBox.style.display = 'none';
+            return null;
+        }
+
+        const checkinDate = new Date(checkinVal + 'T00:00:00');
+        const checkoutDate = new Date(checkoutVal + 'T00:00:00');
+        const timeDiff = checkoutDate.getTime() - checkinDate.getTime();
+        const nights = Math.ceil(timeDiff / (1000 * 3600 * 24));
+
+        if (nights <= 0) {
+            priceCalcBox.style.display = 'none';
+            return null;
+        }
+
+        const roomId = Number(selectedRoom.roomId);
+        const basePrice = selectedRoom.currentPrice ?? selectedRoom.pricePerNight;
+        const guests = Number(guestsSelect.value) || 1;
+
+        try {
+            // Se non c'è una stanza o un roomId valido, usa il prezzo base
+            if (!roomId) {
+                const roomTotal = nights * basePrice;
                 const touristTax = guests * nights * 4.50;
                 const total = roomTotal + touristTax;
-
                 calcNights.textContent = nights;
-                calcNightlyPrice.textContent = formatCurrency(pricePerNight);
+                calcNightlyPrice.textContent = formatCurrency(basePrice);
                 calcRoomTotal.textContent = formatCurrency(roomTotal);
                 calcTouristTax.textContent = formatCurrency(touristTax);
                 calcTotal.textContent = formatCurrency(total);
                 priceCalcBox.style.display = 'flex';
-                return { nights, pricePerNight, roomTotal, touristTax, total };
-            } else {
-                priceCalcBox.style.display = 'none';
-                return null;
+                return { nights, pricePerNight: basePrice, roomTotal, touristTax, total };
             }
-        } else {
-            priceCalcBox.style.display = 'none';
+
+            // Carica le tariffe giornaliere (usando cache)
+            const rates = await loadDailyRates(roomId);
+            if (thisCalcId !== priceCalcRequestId) return null; // calcolo obsoleto
+
+            const rateMap = new Map();
+            for (const r of rates) {
+                rateMap.set(r.date, r.price);
+            }
+
+            // Calcola somma notte per notte: [checkIn, checkOut)
+            let roomTotal = 0;
+            const nightlyDetails = [];
+            for (let n = 0; n < nights; n++) {
+                const nightDate = new Date(checkinDate);
+                nightDate.setDate(nightDate.getDate() + n);
+                const dateStr = getLocalDateString(nightDate);
+                const price = rateMap.has(dateStr) ? Number(rateMap.get(dateStr)) : basePrice;
+                roomTotal += price;
+                nightlyDetails.push({ date: dateStr, price });
+            }
+
+            const avgPrice = roomTotal / nights;
+            const touristTax = guests * nights * 4.50;
+            const total = roomTotal + touristTax;
+
+            calcNights.textContent = nights;
+            calcNightlyPrice.textContent = formatCurrency(avgPrice);
+            calcRoomTotal.textContent = formatCurrency(roomTotal);
+            calcTouristTax.textContent = formatCurrency(touristTax);
+            calcTotal.textContent = formatCurrency(total);
+            priceCalcBox.style.display = 'flex';
+
+            return {
+                nights,
+                pricePerNight: avgPrice,
+                roomTotal,
+                touristTax,
+                total,
+                nightlyDetails
+            };
+        } catch (err) {
+            if (thisCalcId !== priceCalcRequestId) return null;
+            console.error('Errore nel calcolo del prezzo:', err);
+            // Fallback: mostra il calcolo con il prezzo base
+            const roomTotal = nights * basePrice;
+            const touristTax = guests * nights * 4.50;
+            const total = roomTotal + touristTax;
+            calcNights.textContent = nights;
+            calcNightlyPrice.textContent = formatCurrency(basePrice);
+            calcRoomTotal.textContent = formatCurrency(roomTotal);
+            calcTouristTax.textContent = formatCurrency(touristTax);
+            calcTotal.textContent = formatCurrency(total);
+            priceCalcBox.style.display = 'flex';
+            return { nights, pricePerNight: basePrice, roomTotal, touristTax, total };
+        }
+    }
+
+    // Wrapper asincrono per calculatePrice (chiamato da eventi sync)
+    async function calculatePrice() {
+        try {
+            return await calculatePriceWithDailyRates();
+        } catch (err) {
+            console.error('Errore calculatePrice:', err);
             return null;
         }
     }
 
+    // Helper: fallback UI update quando calculatePrice fallisce
+    function fallbackPriceDisplay() {
+        const selectedRoom = selectedRoomCode ? roomsByCode.get(selectedRoomCode) : null;
+        if (!selectedRoom || !checkinInput.value || !checkoutInput.value) {
+            priceCalcBox.style.display = 'none';
+            return;
+        }
+        const checkinDate = new Date(checkinInput.value + 'T00:00:00');
+        const checkoutDate = new Date(checkoutInput.value + 'T00:00:00');
+        const nights = Math.ceil((checkoutDate - checkinDate) / (1000 * 3600 * 24));
+        if (nights <= 0) { priceCalcBox.style.display = 'none'; return; }
+        const basePrice = selectedRoom.currentPrice ?? selectedRoom.pricePerNight;
+        const guests = Number(guestsSelect.value) || 1;
+        const roomTotal = nights * basePrice;
+        const touristTax = guests * nights * 4.50;
+        const total = roomTotal + touristTax;
+        calcNights.textContent = nights;
+        calcNightlyPrice.textContent = formatCurrency(basePrice);
+        calcRoomTotal.textContent = formatCurrency(roomTotal);
+        calcTouristTax.textContent = formatCurrency(touristTax);
+        calcTotal.textContent = formatCurrency(total);
+        priceCalcBox.style.display = 'flex';
+    }
+
+    // Helper: fire-and-forget calculatePrice con try/catch
+    function safeCalculatePrice() {
+        calculatePrice().catch(err => {
+            console.error('safeCalculatePrice fallback:', err);
+            fallbackPriceDisplay();
+        });
+    }
+
     // Event listeners per ricalcolare in tempo reale
-    roomSelect.addEventListener('change', () => {
+    // Aggiorna capienza ospiti quando cambia la stanza selezionata (via variabile JS)
+    function updateGuestsFromRoom() {
         if (availabilityMessage) { availabilityMessage.textContent = ''; availabilityMessage.style.display = 'none'; }
-        const selectedRoom = roomsByCode.get(roomSelect.value);
+        const selectedRoom = roomsByCode.get(selectedRoomCode);
         if (selectedRoom) {
             [...guestsSelect.options].forEach(option => {
                 option.disabled = Number(option.value) > selectedRoom.maxOccupancy;
@@ -430,14 +761,15 @@ document.addEventListener('DOMContentLoaded', () => {
             nextDay.setDate(nextDay.getDate() + 1);
             checkoutInput.min = getLocalDateString(nextDay);
         }
-        calculatePrice();
-    });
+        safeCalculatePrice();
+    }
 
     guestsSelect.addEventListener('change', () => {
         if (availabilityMessage) { availabilityMessage.textContent = ''; availabilityMessage.style.display = 'none'; }
         refreshRoomOptions();
         refreshRoomAvailability();
-        calculatePrice();
+        updateRoomCardStates();
+        safeCalculatePrice();
     });
 
     loadRooms();
@@ -458,13 +790,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const nextDayStr = getLocalDateString(nextDay);
         
         checkoutInput.min = nextDayStr;
+        if (checkoutSearch) checkoutSearch.min = nextDayStr;
         if (checkoutInput.value && checkoutInput.value < nextDayStr) {
             checkoutInput.value = nextDayStr;
         }
         updateArrivalTimeOptions();
         validateDates();
-        calculatePrice();
+        safeCalculatePrice();
         refreshRoomAvailability();
+        updateRoomCardStates();
+        updateAllRoomCardPrices();
     });
 
     checkoutInput.addEventListener('change', () => {
@@ -480,8 +815,10 @@ document.addEventListener('DOMContentLoaded', () => {
             hideError();
         }
         validateDates();
-        calculatePrice();
+        safeCalculatePrice();
         refreshRoomAvailability();
+        updateRoomCardStates();
+        updateAllRoomCardPrices();
     });
 
     // Invio del form
@@ -494,9 +831,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const phoneVal = phoneInput.value.trim();
         const orarioVal = orarioArrivalSelect.value;
         const noteVal = noteInput.value.trim();
-        const roomVal = roomSelect.value;
+        const roomVal = selectedRoomCode;
         const checkinVal = checkinInput.value;
         const checkoutVal = checkoutInput.value;
+
+        // Validazione stanza selezionata
+        if (!roomVal) {
+            showError('Errore: Seleziona una camera dalle card qui sopra prima di procedere.');
+            document.getElementById('stanze').scrollIntoView({ behavior: 'smooth' });
+            return;
+        }
 
         // Validazione date (Check-in nel passato o check-out non successivo)
         if (!checkinVal || checkinVal < today) {
@@ -644,7 +988,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const calcResult = calculatePrice();
+        const calcResult = await calculatePrice();
         if (!calcResult || calcResult.nights <= 0) {
             showError('Errore: La data di check-out deve essere successiva alla data di check-in.');
             return;
@@ -713,6 +1057,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
             bookingForm.reset();
             priceCalcBox.style.display = 'none';
+            if (checkinSearch) checkinSearch.value = '';
+            if (checkoutSearch) checkoutSearch.value = '';
+            if (guestsSearch) guestsSearch.value = '2';
+            selectedRoomCode = '';
+            const hiddenStanza = document.getElementById('stanza');
+            if (hiddenStanza) hiddenStanza.value = '';
         } catch (error) {
             showError(`Prenotazione non inviata: ${error.message || 'errore di comunicazione con il gestionale.'}`);
         } finally {
