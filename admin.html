@@ -478,6 +478,20 @@
             font-size: 0.9rem;
             margin-bottom: 15px;
         }
+        /* Pannello tariffe: tema scuro unificato, label impilate e card camera */
+        .pricing-panel label { display:flex; flex-direction:column; gap:5px; color:#aaa39a; font-size:.85rem; font-weight:600; }
+        .pricing-panel input, .pricing-panel select { background:#121416; color:#eee9e2; border:1px solid #414548; border-radius:5px; padding:9px; color-scheme:dark; font:inherit; }
+        .pricing-panel input:focus, .pricing-panel select:focus { outline:2px solid #a97950; outline-offset:1px; }
+        .pricing-room-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px; margin-bottom:20px; }
+        .pricing-room-card { background:#1b1e20; color:#e8e4df; border:1px solid #303437; border-left:3px solid #b88a61; border-radius:8px; padding:14px; cursor:pointer; transition:box-shadow .15s; }
+        .pricing-room-card:hover { border-color:#4a4a4d; }
+        .pricing-room-card.active { border-color:#b88a61; box-shadow:0 0 0 2px #a97950; }
+        .pricing-room-card-name { color:#f0e7dc; font-weight:700; font-size:.95rem; margin-bottom:4px; }
+        .pricing-room-card-price { color:#d9c4af; font-size:1.15rem; font-weight:700; margin-bottom:10px; }
+        .pricing-room-card-actions { display:flex; gap:6px; align-items:center; }
+        .pricing-room-card-actions input { flex:1; min-width:0; padding:7px 9px; }
+        .pricing-room-card-actions .btn-action { padding:7px 12px; }
+        .pricing-rate-editor { max-width:560px; }
         .alloggiati-toolbar {
             display: flex;
             gap: 15px;
@@ -612,19 +626,12 @@
                     <h2>Gestione Tariffe &amp; Sconti</h2>
                     <p class="section-desc">Seleziona una camera, imposta il prezzo base e gestisci le tariffe giornaliere con un clic.</p>
 
-                    <div style="display:grid; grid-template-columns:240px 1fr; gap:24px; align-items:start;">
-                        <!-- Colonna sinistra: Camera e Prezzo Base -->
-                        <div>
-                            <label>Camera<select id="pricing-room" required></select></label>
-                            <div style="margin-top:14px;">
-                                <label>Prezzo base (€)<input id="pricing-base-price" type="number" min="0" step="0.50"></label>
-                                <button id="pricing-save-base" class="btn-action" type="button" style="margin-top:8px; width:100%;">Salva base</button>
-                            </div>
-                            <div id="pricing-base-status" style="color:#aaa39a; font-size:.82rem; margin-top:8px;">Seleziona una camera</div>
-                        </div>
+                    <div class="pricing-panel">
+                        <!-- Card camere: selezione + prezzo base inline -->
+                        <div id="pricing-room-cards" class="pricing-room-grid" role="listbox" aria-label="Camere"></div>
 
-                        <!-- Colonna destra: Tariffe Giornaliere -->
-                        <div>
+                        <!-- Tariffe Giornaliere -->
+                        <div class="pricing-rate-editor">
                             <label>Data<input id="pricing-date" type="date"></label>
                             <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
                                 <button id="pricing-minus" class="btn-action" type="button">−5 €</button>
@@ -633,21 +640,19 @@
                             </div>
                             <div style="display:flex; gap:6px; margin-top:10px; flex-wrap:wrap;">
                                 <button id="pricing-save" class="btn-action" type="button">Salva tariffa</button>
-                                <button id="pricing-update" class="btn-action" type="button">Aggiorna tariffa</button>
-                                <button id="pricing-delete" class="btn-action btn-danger" type="button">Elimina tariffa</button>
                             </div>
-                            <div id="pricing-status" style="color:#aaa39a; font-size:.82rem; margin-top:6px;">Imposta una tariffa per la data selezionata</div>
+                            <div id="pricing-status" style="color:#aaa39a; font-size:.82rem; margin-top:6px;">Seleziona una camera</div>
                         </div>
-                    </div>
 
-                    <div id="pricing-feedback" class="wide action-error" role="alert" style="margin-top:16px;"></div>
+                        <div id="pricing-feedback" class="wide action-error" role="alert" style="margin-top:16px;"></div>
 
-                    <div style="margin-top:24px;">
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
-                            <h3 style="margin:0;">Tariffe Giornaliere Attive</h3>
-                            <button id="pricing-load-all" class="btn-action" type="button">↻ Ricarica tariffe</button>
+                        <div style="margin-top:24px;">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+                                <h3 style="margin:0;">Tariffe Giornaliere Attive</h3>
+                                <button id="pricing-load-all" class="btn-action" type="button">↻ Ricarica tariffe</button>
+                            </div>
+                            <div id="pricing-rates-list" style="margin-top:10px;"></div>
                         </div>
-                        <div id="pricing-rates-list" style="margin-top:10px;"></div>
                     </div>
                 </section>
             </div>

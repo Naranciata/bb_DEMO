@@ -302,7 +302,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
             renderIcalFeeds();
-            populatePricingRoomSelector();
+            renderPricingRoomCards();
 
             const currentYear = new Date().getFullYear();
             if (kpiYear) {
@@ -2070,17 +2070,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // ─────────────────────────────────────────────────────────────────────────────
     // Gestione Tariffe & Sconti (unificato)
     // ─────────────────────────────────────────────────────────────────────────────
-    const pricingRoom = document.getElementById('pricing-room');
-    const pricingBasePrice = document.getElementById('pricing-base-price');
-    const pricingSaveBase = document.getElementById('pricing-save-base');
-    const pricingBaseStatus = document.getElementById('pricing-base-status');
+    const pricingRoomCards = document.getElementById('pricing-room-cards');
     const pricingDate = document.getElementById('pricing-date');
     const pricingPrice = document.getElementById('pricing-price');
     const pricingMinus = document.getElementById('pricing-minus');
     const pricingPlus = document.getElementById('pricing-plus');
     const pricingSave = document.getElementById('pricing-save');
-    const pricingUpdate = document.getElementById('pricing-update');
-    const pricingDelete = document.getElementById('pricing-delete');
     const pricingStatus = document.getElementById('pricing-status');
     const pricingFeedback = document.getElementById('pricing-feedback');
     const pricingRatesList = document.getElementById('pricing-rates-list');
@@ -2088,12 +2083,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let ratesCache = [];
     let selectedPricingDate = null;
+    let selectedPricingRoomId = null;
 
     // Render the active daily rates list for the selected room
     function renderPricingRatesList() {
-        if (!pricingRatesList || !pricingRoom) return;
-        const selectedRoomId = pricingRoom.value;
-        const filtered = ratesCache.filter(r => String(r.roomId ?? r.room_id) === selectedRoomId);
+        if (!pricingRatesList) return;
+        if (!selectedPricingRoomId) {
+            pricingRatesList.innerHTML = '<p style="color:#777; font-size:.85rem;">Seleziona una camera per vedere le tariffe giornaliere.</p>';
+            return;
+        }
+        const filtered = ratesCache.filter(r => Number(r.roomId ?? r.room_id) === Number(selectedPricingRoomId));
         if (!filtered.length) {
             pricingRatesList.innerHTML = '<p style="color:#777; font-size:.85rem;">Nessuna tariffa giornaliera per questa camera.</p>';
             return;
@@ -2121,7 +2120,7 @@ document.addEventListener('DOMContentLoaded', () => {
             delBtn.className = 'btn-action btn-danger';
             delBtn.textContent = 'Elimina';
             delBtn.addEventListener('click', async () => {
-                const roomId = pricingRoom?.value;
+                const roomId = selectedPricingRoomId;
                 const date = rate.date || '';
                 if (!roomId || !date) return;
                 const confirmed = await showConfirmDialog({
@@ -2174,32 +2173,104 @@ document.addEventListener('DOMContentLoaded', () => {
             });
     }
 
-    // Populate the room selector
-    function populatePricingRoomSelector() {
-        if (!pricingRoom) return;
-        pricingRoom.innerHTML = '<option value="">Seleziona camera</option>';
+    // Render one dark card per room: name, current base price and inline base-price editor
+    function renderPricingRoomCards() {
+        if (!pricingRoomCards) return;
+        pricingRoomCards.innerHTML = '';
         allRooms.forEach(room => {
-            const id = room.roomId ?? room.id;
+            const id = Number(room.roomId ?? room.id);
             const name = room.roomName ?? room.name ?? room.roomCode ?? `Camera ${id}`;
-            const option = document.createElement('option');
-            option.value = String(id);
-            option.textContent = name;
-            pricingRoom.appendChild(option);
+            const basePrice = Number(roomsMap.get(id)?.pricePerNight ?? 0);
+            const isSelected = Number(selectedPricingRoomId) === id;
+
+            const card = document.createElement('div');
+            card.className = 'pricing-room-card' + (isSelected ? ' active' : '');
+            card.dataset.roomId = String(id);
+            card.setAttribute('role', 'option');
+            card.setAttribute('aria-selected', String(isSelected));
+            card.tabIndex = 0;
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'pricing-room-card-name';
+            nameEl.textContent = name;
+
+            const priceEl = document.createElement('div');
+            priceEl.className = 'pricing-room-card-price';
+            priceEl.textContent = `${formatCurrency(basePrice)} / notte`;
+
+            const actions = document.createElement('div');
+            actions.className = 'pricing-room-card-actions';
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '0';
+            input.step = '0.50';
+            input.value = basePrice.toFixed(2);
+            input.setAttribute('aria-label', `Nuovo prezzo base per ${name}`);
+            const saveBtn = document.createElement('button');
+            saveBtn.className = 'btn-action';
+            saveBtn.type = 'button';
+            saveBtn.textContent = 'Salva';
+
+            actions.append(input, saveBtn);
+            card.append(nameEl, priceEl, actions);
+            pricingRoomCards.appendChild(card);
+
+            const chooseRoom = () => selectPricingRoom(id);
+            card.addEventListener('click', chooseRoom);
+            card.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseRoom(); }
+            });
+            // Gli interni della card non devono cambiare la selezione
+            input.addEventListener('click', (e) => e.stopPropagation());
+            input.addEventListener('keydown', (e) => e.stopPropagation());
+            saveBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                saveRoomBasePrice(id, input);
+            });
         });
     }
 
-    // Update the base price display from the rooms map
-    function updatePricingBasePrice() {
-        if (!pricingRoom || !pricingBasePrice) return;
-        const roomId = Number(pricingRoom.value);
-        if (!roomId || !roomsMap.has(roomId)) {
-            pricingBasePrice.value = '';
-            pricingBaseStatus.textContent = 'Seleziona una camera';
+    // Select a room card: refresh the daily rates list and reset the rate form
+    function selectPricingRoom(roomId) {
+        const id = Number(roomId);
+        if (!id) return;
+        selectedPricingRoomId = id;
+        if (pricingRoomCards) {
+            pricingRoomCards.querySelectorAll('.pricing-room-card').forEach(card => {
+                const active = Number(card.dataset.roomId) === id;
+                card.classList.toggle('active', active);
+                card.setAttribute('aria-selected', String(active));
+            });
+        }
+        selectedPricingDate = null;
+        if (pricingDate) pricingDate.value = '';
+        if (pricingPrice) pricingPrice.value = '';
+        setPricingStatus('Imposta una tariffa per la data selezionata');
+        loadPricingRates();
+    }
+
+    // Persist the room base price via PUT /rooms/{id}/price
+    async function saveRoomBasePrice(roomId, input) {
+        const newPrice = Number(input.value);
+        if (!Number.isFinite(newPrice) || newPrice < 0) {
+            showPanelMessage(pricingFeedback, 'Inserisci un prezzo base valido (>= 0).', 'error');
             return;
         }
-        const roomInfo = roomsMap.get(roomId);
-        pricingBasePrice.value = roomInfo.pricePerNight ?? '';
-        pricingBaseStatus.textContent = `Base: ${roomInfo.pricePerNight.toFixed(2)} €`;
+        try {
+            const response = await fetch(`${API_BASE_URL}/rooms/${roomId}/price`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ newPrice })
+            });
+            if (!response.ok) throw new Error(await readApiError(response));
+            const room = roomsMap.get(roomId);
+            if (room) room.pricePerNight = newPrice;
+            showPanelMessage(pricingFeedback, `Prezzo base aggiornato per ${getBookingRoomInfo(roomId)}: ${formatCurrency(newPrice)}.`, 'success');
+            renderPricingRoomCards();
+            renderPlanner();
+        } catch (error) {
+            showPanelMessage(pricingFeedback, `Aggiornamento prezzo base non riuscito: ${error.message}.`, 'error');
+        }
     }
 
     // Update the status message
@@ -2214,41 +2285,38 @@ document.addEventListener('DOMContentLoaded', () => {
         const current = Number(pricingPrice.value) || 0;
         const newValue = Math.max(0, current + delta);
         pricingPrice.value = newValue.toFixed(2);
-        updatePricingBasePrice();
-        const roomId = Number(pricingRoom?.value);
-        if (roomId) {
+        if (selectedPricingRoomId) {
             setPricingStatus(`Prezzo: ${newValue.toFixed(2)} €`);
         }
     }
 
     // Validate common fields
     function getPricingFields() {
-        const roomId = pricingRoom?.value;
+        const roomId = selectedPricingRoomId;
         const date = pricingDate?.value;
         const price = pricingPrice?.value;
         if (!roomId || !date || !price) {
-            showPanelMessage(pricingFeedback, 'Compila camera, data e prezzo.', 'error');
+            showPanelMessage(pricingFeedback, 'Seleziona una camera e compila data e prezzo.', 'error');
             return null;
         }
         return { roomId: Number(roomId), date, price: Number(price) };
     }
 
-    // Save base price button
-    if (pricingSaveBase) {
-        pricingSaveBase.addEventListener('click', () => {
-            updatePricingBasePrice();
-            const roomId = Number(pricingRoom?.value);
-            if (roomId && pricingBasePrice) {
-                showPanelMessage(pricingFeedback, `Prezzo base aggiornato per ${getBookingRoomInfo(roomId)}.`, 'success');
-            }
-        });
-    }
-
-    // Save button (POST)
+    // Salva tariffa (POST: il backend esegue upsert, crea o aggiorna)
     if (pricingSave) {
         pricingSave.addEventListener('click', async () => {
             const fields = getPricingFields();
             if (!fields) return;
+            const existing = ratesCache.find(r => Number(r.roomId ?? r.room_id) === fields.roomId && (r.date || '') === fields.date);
+            if (existing) {
+                const confirmed = await showConfirmDialog({
+                    title: 'Tariffa già presente',
+                    message: `Esiste già una tariffa (${formatCurrency(existing.price)}) per il ${formatDate(fields.date)}: sovrascriverla?`,
+                    confirmLabel: 'Sovrascrivi',
+                    cancelLabel: 'Annulla'
+                });
+                if (confirmed !== 'confirm') return;
+            }
             try {
                 const response = await fetch(`${API_BASE_URL}/daily-rates`, {
                     method: 'POST',
@@ -2257,7 +2325,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 if (!response.ok) throw new Error(await readApiError(response));
                 showPanelMessage(pricingFeedback, `Tariffa salvata per il ${formatDate(fields.date)}.`, 'success');
-                setPricingStatus(`Tariffa impostata: ${formatDate(fields.date)} — ${formatCurrency(fields.price)}`);
+                setPricingStatus(`Tariffa salvata: ${formatDate(fields.date)} — ${formatCurrency(fields.price)}`);
                 selectedPricingDate = null;
                 pricingDate.value = '';
                 pricingPrice.value = '';
@@ -2268,69 +2336,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Update button (PUT)
-    if (pricingUpdate) {
-        pricingUpdate.addEventListener('click', async () => {
-            const fields = getPricingFields();
-            if (!fields) return;
-            try {
-                const response = await fetch(`${API_BASE_URL}/daily-rates`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(fields)
-                });
-                if (!response.ok) throw new Error(await readApiError(response));
-                showPanelMessage(pricingFeedback, `Tariffa del ${formatDate(fields.date)} aggiornata.`, 'success');
-                setPricingStatus(`Tariffa aggiornata: ${formatDate(fields.date)} — ${formatCurrency(fields.price)}`);
-                selectedPricingDate = null;
-                pricingDate.value = '';
-                pricingPrice.value = '';
-                loadPricingRates();
-            } catch (error) {
-                showPanelMessage(pricingFeedback, `Aggiornamento non riuscito: ${error.message}.`, 'error');
-            }
-        });
-    }
-
-    // Delete button (DELETE)
-    if (pricingDelete) {
-        pricingDelete.addEventListener('click', async () => {
-            const roomId = pricingRoom?.value;
-            const date = pricingDate?.value;
-            if (!roomId || !date) {
-                showPanelMessage(pricingFeedback, 'Seleziona camera e data da eliminare.', 'error');
-                return;
-            }
-            const confirmed = await showConfirmDialog({
-                title: 'Eliminare la tariffa?',
-                message: `${getBookingRoomInfo(Number(roomId))} · ${formatDate(date)}`,
-                confirmLabel: 'Elimina',
-                cancelLabel: 'Annulla'
-            });
-            if (confirmed !== 'confirm') return;
-            try {
-                const response = await fetch(`${API_BASE_URL}/daily-rates`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ roomId: Number(roomId), date })
-                });
-                if (!response.ok) throw new Error(await readApiError(response));
-                showPanelMessage(pricingFeedback, `Tariffa del ${formatDate(date)} eliminata.`, 'success');
-                selectedPricingDate = null;
-                pricingDate.value = '';
-                pricingPrice.value = '';
-                loadPricingRates();
-            } catch (error) {
-                showPanelMessage(pricingFeedback, `Eliminazione non riuscita: ${error.message}.`, 'error');
-            }
-        });
-    }
-
     // Load all rates button
     if (pricingLoadAll) {
         pricingLoadAll.addEventListener('click', async () => {
-            const roomId = pricingRoom?.value;
-            if (!roomId) {
+            if (!selectedPricingRoomId) {
                 showPanelMessage(pricingFeedback, 'Seleziona una camera.', 'error');
                 return;
             }
@@ -2338,18 +2347,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (loaded) {
                 showPanelMessage(pricingFeedback, 'Tariffe ricaricate.', 'success');
             }
-        });
-    }
-
-    // Room selector change → refresh rates, update base price and status
-    if (pricingRoom) {
-        pricingRoom.addEventListener('change', () => {
-            selectedPricingDate = null;
-            pricingDate.value = '';
-            pricingPrice.value = '';
-            updatePricingBasePrice();
-            setPricingStatus('Imposta una tariffa per la data selezionata');
-            loadPricingRates();
         });
     }
 
@@ -2364,9 +2361,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Price input → update status live
     if (pricingPrice) {
         pricingPrice.addEventListener('input', () => {
-            updatePricingBasePrice();
-            const roomId = Number(pricingRoom?.value);
-            if (roomId) {
+            if (selectedPricingRoomId) {
                 setPricingStatus(`Prezzo: ${Number(pricingPrice.value || 0).toFixed(2)} €`);
             }
         });
